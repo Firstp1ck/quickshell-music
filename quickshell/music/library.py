@@ -74,6 +74,7 @@ class Downloads:
         existing = json.loads(self.marker.read_text())
         if not isinstance(existing, dict):
             raise ValueError("Invalid move-downloads baseline")
+        baseline = {tuple(identity) for identity in existing.values()}
         previous, self.seen = self.seen, {}
         for path in self.source.iterdir():
             if (path.name.startswith(".") or path.suffix.lower() not in AUDIO
@@ -83,7 +84,7 @@ class Downloads:
                 stamp = fingerprint(path)
             except FileNotFoundError:
                 continue
-            if stamp and existing.get(path.name) != list(stamp[:2]):
+            if stamp and stamp[:2] not in baseline:
                 self.seen[path] = stamp
         self.rejected = {p: s for p, s in self.rejected.items() if self.seen.get(p) == s}
         for path, stamp in self.seen.items():

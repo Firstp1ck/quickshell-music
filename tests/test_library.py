@@ -79,6 +79,16 @@ class DownloadsTest(IsolatedHome):
         self.assertFalse(dest.is_symlink())
         self.assertEqual(dest.read_bytes(), before)
 
+    def test_preexisting_file_stays_excluded_after_rename(self):
+        old = self.track("old.wav")
+        self.d.enable()
+        renamed = old.rename(self.d.source / "renamed.wav")
+        self.d = Downloads(self.root)
+        self.assertFalse(self.d.poll())
+        self.assertFalse(self.d.poll())
+        self.assertTrue(renamed.is_file())
+        self.assertFalse(self.d.target.exists())
+
     def test_refuse_symlink_destination(self):
         self.d.enable()
         self.d.target.symlink_to(self.home)
