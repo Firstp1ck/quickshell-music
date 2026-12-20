@@ -223,6 +223,13 @@ audio_output {{
         send("volume", 101)
         until(lambda d: "between 0 and 100" in d.get("message", ""))
         self.assertIn("29%", self.mpc("status", "%volume%"))
+        # Rapid volume bursts should settle quickly on the final value and clear the prior error.
+        start = time.monotonic()
+        for level in range(30, 81, 5):
+            send("volume", level)
+        until(lambda d: d["volume"] == 80 and d.get("message", "") == "")
+        self.assertLess(time.monotonic() - start, 1.5)
+        self.assertIn("80%", self.mpc("status", "%volume%"))
 
     def test_favorites(self):
         data, send, until = self.panel()

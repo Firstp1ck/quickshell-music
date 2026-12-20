@@ -78,8 +78,10 @@ read imported titles. To disable future moves, remove
 Use Quickshell, Qt Quick Controls, Python 3, MPD, mpc, Waybar, Pyprland,
 Hyprland with Lua configuration, and JetBrainsMono Nerd Font.
 
-For independent music volume, set `mixer_type "software"` inside the
-active `audio_output` block in your MPD configuration and restart MPD.
+For responsive, independent music volume on PipeWire, use MPD's native
+`pipewire` output (`type "pipewire"`), which adjusts MPD's own stream
+volume without waiting for an ALSA buffer to drain. On ALSA-only setups,
+set `mixer_type "software"` inside the active `audio_output` block.
 The slider controls MPD's mixer across all clients. A hardware mixer may
 also affect other apps. When no mixer is available, the slider is disabled.
 Enable MPD's state file to retain the volume across restarts.

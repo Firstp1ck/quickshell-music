@@ -49,6 +49,10 @@ Rectangle {
     property int page: 0
     property real elapsed: 0
     property int lastAudible: 25
+    property int pendingVolume: -1
+    property bool volumeDirty: false
+    property double lastVolumeSent: 0
+    property real wheelCarry: 0
     readonly property bool hasVolume: online && (stateInfo.volume ?? -1) >= 0
     readonly property bool compact: width < 630
     readonly property bool online: stateInfo.state !== "offline"
@@ -89,8 +93,15 @@ Rectangle {
         }
         if (data.state !== undefined) {
             stateInfo = data
-            if (data.volume > 0) lastAudible = data.volume
-            if (hasVolume && !volume.pressed && !sendVolume.running) volume.value = data.volume
+            if (data.volume > 0 && pendingVolume < 0) lastAudible = data.volume
+            if (hasVolume) {
+                if (data.volume === pendingVolume) {
+                    pendingVolume = -1
+                    volumeConfirm.stop()
+                }
+                if (!volume.pressed && !volumeDirty && pendingVolume < 0)
+                    volume.value = data.volume
+            }
             elapsed = data.elapsed
             tick.restart()
             if (!playing) tick.stop()
@@ -116,10 +127,48 @@ Rectangle {
             command("load_at", {name: item.name, index: item.position, file: item.file})
         }
     }
+    function flushVolume() {
+        volumeDirty = false
+        volumeCooldown.stop()
+        if (!hasVolume) return
+        const level = Math.max(0, Math.min(100, Math.round(volume.value)))
+        if (level > 0) lastAudible = level
+        if (pendingVolume === level) return
+        pendingVolume = level
+        lastVolumeSent = Date.now()
+        volumeConfirm.restart()
+        command("volume", level)
+    }
+    function queueVolume(immediate) {
+        if (!hasVolume) return
+        const level = Math.max(0, Math.min(100, Math.round(volume.value)))
+        if (level > 0) lastAudible = level
+        if (immediate || Date.now() - lastVolumeSent >= 25) flushVolume()
+        else {
+            volumeDirty = true
+            if (!volumeCooldown.running) volumeCooldown.start()
+        }
+    }
+    function adjustVolume(level, immediate) {
+        if (!hasVolume) return
+        const target = Math.max(0, Math.min(100, Math.round(level)))
+        if (target === Math.round(volume.value) && pendingVolume < 0) return
+        volume.value = target
+        queueVolume(immediate)
+    }
     Timer {
-        id: sendVolume
-        interval: 50
-        onTriggered: if (root.hasVolume) root.command("volume", Math.round(volume.value))
+        id: volumeCooldown
+        interval: 25
+        onTriggered: if (root.volumeDirty) root.flushVolume()
+    }
+    Timer {
+        id: volumeConfirm
+        interval: 400
+        onTriggered: {
+            root.pendingVolume = -1
+            if (root.hasVolume && !volume.pressed && !root.volumeDirty)
+                volume.value = root.stateInfo.volume
+        }
     }
     Timer {
         id: tick
@@ -273,7 +322,30 @@ Rectangle {
             ActionButton { text: ""; symbol: true; hint: "Stop"; onClicked: root.command("stop", "") }
             Item { Layout.fillWidth: true }
             RowLayout {
+                objectName: "volumeControl"
                 spacing: 2
+                WheelHandler {
+                    target: null
+                    enabled: root.hasVolume
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: event => {
+                        // Hyprland scroll_factor 0.5 halves mouse wheel deltas (60 per notch),
+                        // so dividing by 12 gives a 5% step per physical notch while keeping
+                        // smooth accumulation for high-resolution wheels and touchpads.
+                        const raw = event.pixelDelta.y ? event.pixelDelta.y / 12 : event.angleDelta.y / 12
+                        root.wheelCarry += raw
+                        const step = Math.trunc(root.wheelCarry)
+                        if (!step) return
+                        root.wheelCarry -= step
+                        const current = Math.round(volume.value)
+                        const target = Math.max(0, Math.min(100, current + step))
+                        if (target === current) {
+                            root.wheelCarry = 0
+                            return
+                        }
+                        root.adjustVolume(target, false)
+                    }
+                }
                 ActionButton {
                     objectName: "mute"
                     symbol: true
@@ -281,7 +353,7 @@ Rectangle {
                     selected: root.hasVolume && volume.value === 0
                     enabled: root.hasVolume
                     hint: !root.hasVolume ? "MPD volume unavailable" : selected ? "Unmute music" : "Mute music"
-                    onClicked: root.command("volume", selected ? root.lastAudible : 0)
+                    onClicked: root.adjustVolume(selected ? root.lastAudible : 0, true)
                 }
                 Slider {
                     id: volume
@@ -289,34 +361,36 @@ Rectangle {
                     Accessible.name: "Music volume"
                     enabled: root.hasVolume
                     Layout.minimumWidth: 55
-                    Layout.preferredWidth: root.compact ? 86 : 118
+                    Layout.preferredWidth: root.compact ? 92 : 128
                     implicitHeight: 28
                     to: 100
                     stepSize: 1
-                    wheelEnabled: true
-                    onMoved: if (!sendVolume.running) sendVolume.start()
+                    wheelEnabled: false
+                    onMoved: root.queueVolume(false)
+                    onPressedChanged: if (!pressed && root.volumeDirty) root.flushVolume()
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
                     background: Rectangle {
                         x: volume.leftPadding
                         y: (volume.height - height) / 2
                         width: volume.availableWidth
-                        height: 4
-                        radius: 2
+                        height: 5
+                        radius: 2.5
                         color: root.line
                         Rectangle {
                             width: volume.visualPosition * parent.width
                             height: parent.height
-                            radius: 2
+                            radius: 2.5
                             color: root.hasVolume ? root.primary : "transparent"
                         }
                     }
                     handle: Rectangle {
                         x: volume.leftPadding + volume.visualPosition * (volume.availableWidth - width)
                         y: (volume.height - height) / 2
-                        width: 10
+                        width: volume.hovered || volume.pressed ? 14 : 12
                         height: width
-                        radius: 5
+                        radius: width / 2
                         visible: root.hasVolume
-                        color: volume.visualFocus || volume.pressed ? root.ink : root.primary
+                        color: volume.visualFocus || volume.pressed || volume.hovered ? root.ink : root.primary
                     }
                 }
                 LabelText {

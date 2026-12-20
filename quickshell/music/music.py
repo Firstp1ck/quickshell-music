@@ -190,10 +190,17 @@ def emit(**data):
     print(json.dumps(data), flush=True)
 
 
+def emit_panel_state(status, song):
+    mode = "off" if status["repeat"] == "0" else "one" if status["single"] == "1" else "repeat"
+    emit(state=status["state"], current=song, mode=mode, shuffle=status["random"] == "1",
+         volume=int(status.get("volume", -1)),
+         elapsed=float(status.get("elapsed", 0)), duration=float(status.get("duration", 0)),
+         updating="updating_db" in status, error=status.get("error", ""))
+
+
 def display(mpd, bar):
     status = dict(mpd.call("status"))
     song = next(iter(tracks(mpd.call("currentsong"))), {})
-    mode = "off" if status["repeat"] == "0" else "one" if status["single"] == "1" else "repeat"
     state = status["state"]
     if bar:
         label = "Music"
@@ -204,10 +211,7 @@ def display(mpd, bar):
         icon = {"play": "", "pause": "", "stop": ""}[state]
         emit(text=f"{icon} {label}", tooltip=f"{label}\nLeft: library · Middle: play/pause · Right: controls")
     else:
-        emit(state=state, current=song, mode=mode, shuffle=status["random"] == "1",
-             volume=int(status.get("volume", -1)),
-             elapsed=float(status.get("elapsed", 0)), duration=float(status.get("duration", 0)),
-             updating="updating_db" in status, error=status.get("error", ""))
+        emit_panel_state(status, song)
     return status, song
 
 
@@ -225,22 +229,33 @@ def watch(mpd, bar, worker):
     catalog = None
     pending = b""
     changes = {"database", "playlist"}
+    song = {}
+    status = {}
+    owner = False
+    deadline = float("inf")
+    last_message = ""
+    volume_only = False
     while True:
-        if not bar:
-            if "database" in changes:
-                library = tracks(mpd.call("listallinfo"))
-                library.sort(key=lambda t: (".NSFW" in Path(t["file"]).parts, t["file"].casefold()))
-                emit(library=library)
-            if "playlist" in changes:
-                emit(queue=tracks(mpd.call("playlistinfo")))
-            current = playlist_catalog()
-            if current != catalog:
-                catalog = current
-                emit(lists=catalog)
-        status, song = display(mpd, bar)
-        owner = history.claim()
-        delay = history.observe(status, song) if owner else None
-        deadline = time.monotonic() + delay if delay is not None else float("inf")
+        if not bar and volume_only and time.monotonic() < deadline:
+            status = dict(mpd.call("status"))
+            emit_panel_state(status, song)
+        else:
+            if not bar:
+                if "database" in changes:
+                    library = tracks(mpd.call("listallinfo"))
+                    library.sort(key=lambda t: (".NSFW" in Path(t["file"]).parts, t["file"].casefold()))
+                    emit(library=library)
+                if "playlist" in changes:
+                    emit(queue=tracks(mpd.call("playlistinfo")))
+                current = playlist_catalog()
+                if current != catalog:
+                    catalog = current
+                    emit(lists=catalog)
+            status, song = display(mpd, bar)
+            owner = history.claim()
+            delay = history.observe(status, song) if owner else None
+            deadline = time.monotonic() + delay if delay is not None else float("inf")
+        volume_only = False
         mpd.send("idle", *events)
         while True:
             if not bar:
@@ -278,14 +293,23 @@ def watch(mpd, bar, worker):
             except ValueError as exc:
                 print(f"MPD update failed: {exc}", file=sys.stderr)
                 refresh = False
+        had_non_volume = bool(changes - {"mixer"}) or update or not ready
         if not bar and sys.stdin in ready:
             chunk = os.read(sys.stdin.fileno(), 65536)
             if not chunk:
                 return
             pending += chunk
+            commands = []
             while b"\n" in pending:
                 line, pending = pending.split(b"\n", 1)
                 action, arg = json.loads(line)
+                if action == "volume" and commands and commands[-1][0] == "volume":
+                    commands[-1] = (action, arg)
+                else:
+                    commands.append((action, arg))
+            for action, arg in commands:
+                if action != "volume":
+                    had_non_volume = True
                 try:
                     if action == "favorite":
                         if not arg or not any(t["file"] == arg for t in library):
@@ -295,9 +319,16 @@ def watch(mpd, bar, worker):
                         if action == "seek" and float(arg) <= 1:
                             history.note_seek()
                         control(mpd, action, arg, library)
-                    emit(message=("Saved " + arg) if action == "save" else "")
+                    msg = ("Saved " + arg) if action == "save" else ""
+                    if msg or last_message:
+                        emit(message=msg)
+                        last_message = msg
                 except (ValueError, FileNotFoundError, PermissionError) as exc:
-                    emit(message=str(exc))
+                    msg = str(exc)
+                    emit(message=msg)
+                    last_message = msg
+                    had_non_volume = True
+        volume_only = not bar and not had_non_volume
 
 
 if __name__ == "__main__":
