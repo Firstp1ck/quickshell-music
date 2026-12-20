@@ -262,7 +262,7 @@ def watch(mpd, bar, worker):
             if not bar:
                 snapshot = history.snapshot()
                 if snapshot is not None:
-                    emit(history=snapshot)
+                    emit(history=snapshot, recent=history.recent())
             now = time.monotonic()
             if owner and now >= next_scan:
                 # Probing and moving a large download must not block MPD events.

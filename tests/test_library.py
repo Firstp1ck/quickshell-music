@@ -167,3 +167,44 @@ class HistoryTest(IsolatedHome):
         self.tick(30, 11, song="2")
         self.tick(41, 22, song="2")
         self.assertEqual(other.snapshot()["music.wav"]["plays"], 1)
+
+    def test_recent_history_dedup_and_limit(self):
+        def listen(now, file, song_id):
+            with patch("history.time.monotonic", return_value=now):
+                self.h.observe(dict(elapsed=0, duration=30, state="play", repeat="0"),
+                               dict(id=song_id, file=file))
+            with patch("history.time.monotonic", return_value=now + 10):
+                self.h.observe(dict(elapsed=10, duration=30, state="play", repeat="0"),
+                               dict(id=song_id, file=file))
+
+        # A -> A collapses consecutive duplicate, while A -> B -> A keeps both A entries.
+        listen(0, "a.wav", "1")
+        listen(20, "a.wav", "2")
+        self.assertEqual(self.h.snapshot()["a.wav"]["plays"], 2)
+        self.assertEqual([e["file"] for e in self.h.recent()], ["a.wav"])
+
+        listen(40, "b.wav", "3")
+        listen(60, "a.wav", "4")
+        self.assertEqual(self.h.snapshot()["a.wav"]["plays"], 3)
+        self.assertEqual([e["file"] for e in self.h.recent()], ["a.wav", "b.wav", "a.wav"])
+
+        # History caps at the 100 most recent entries.
+        t = 100
+        for idx in range(105):
+            listen(t, f"song-{idx}.wav", str(10 + idx))
+            t += 20
+        recent = self.h.recent()
+        self.assertEqual(len(recent), 100)
+        self.assertEqual(recent[0]["file"], "song-104.wav")
+        self.assertEqual(recent[-1]["file"], "song-5.wav")
+
+    def test_recent_backfills_existing_tracks(self):
+        with self.h.db:
+            self.h.db.execute("DELETE FROM plays")
+            self.h.db.execute("INSERT INTO tracks(file, plays, last_played, favorite) VALUES('old.wav', 1, 100, 0)")
+            self.h.db.execute("INSERT INTO tracks(file, plays, last_played, favorite) VALUES('new.wav', 2, 200, 0)")
+            self.h.db.execute("INSERT INTO tracks(file, plays, last_played, favorite) VALUES('unplayed.wav', 0, 0, 1)")
+        self.h.lock.close()
+        other = self.monitor()
+        self.assertTrue(other.claim())
+        self.assertEqual([e["file"] for e in other.recent()], ["new.wav", "old.wav"])

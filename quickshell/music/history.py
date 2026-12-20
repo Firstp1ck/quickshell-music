@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 LISTEN_SECONDS = 10
+RECENT_LIMIT = 100
 
 
 class History:
@@ -33,6 +34,11 @@ class History:
                 position REAL NOT NULL, duration REAL NOT NULL,
                 playing INTEGER NOT NULL, sampled REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS plays(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                file TEXT NOT NULL,
+                played_at INTEGER NOT NULL
+            );
         """)
         self.version = None
         self.previous = None
@@ -51,6 +57,20 @@ class History:
         self.previous = self.db.execute(
             "SELECT file, song_id, seconds, position, duration, playing, sampled FROM session"
         ).fetchone()
+        with self.db:
+            if not self.db.execute("SELECT 1 FROM plays LIMIT 1").fetchone():
+                seeded = self.db.execute("""
+                    INSERT INTO plays(file, played_at)
+                    SELECT file, last_played FROM (
+                        SELECT file, last_played FROM tracks
+                        WHERE last_played > 0
+                        ORDER BY last_played DESC, file DESC
+                        LIMIT ?
+                    )
+                    ORDER BY last_played ASC, file ASC
+                """, (RECENT_LIMIT,))
+                if seeded.rowcount:
+                    self.version = None
         return True
 
     def snapshot(self):
@@ -61,6 +81,12 @@ class History:
         return {file: dict(plays=plays, last=last, favorite=bool(favorite))
                 for file, plays, last, favorite in self.db.execute(
                     "SELECT file, plays, last_played, favorite FROM tracks")}
+
+    def recent(self, limit=RECENT_LIMIT):
+        return [dict(id=row_id, file=file, played_at=played_at)
+                for row_id, file, played_at in self.db.execute(
+                    "SELECT id, file, played_at FROM plays ORDER BY id DESC LIMIT ?",
+                    (limit,))]
 
     def toggle(self, file):
         with self.db:
@@ -126,13 +152,33 @@ class History:
                 counted = seconds >= LISTEN_SECONDS
 
         sample = (file, song_id, min(seconds, LISTEN_SECONDS), position, duration, playing, now)
+        now_ts = int(time.time())
         with self.db:
             if counted:
                 self.db.execute("""
                     INSERT INTO tracks(file, plays, last_played) VALUES(?, 1, ?)
                     ON CONFLICT(file) DO UPDATE SET plays = plays + 1,
                         last_played = excluded.last_played
-                """, (file, int(time.time())))
+                """, (file, now_ts))
+                latest = self.db.execute(
+                    "SELECT id, file FROM plays ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+                if latest and latest[1] == file:
+                    self.db.execute(
+                        "UPDATE plays SET played_at = ? WHERE id = ?",
+                        (now_ts, latest[0]),
+                    )
+                else:
+                    self.db.execute(
+                        "INSERT INTO plays(file, played_at) VALUES(?, ?)",
+                        (file, now_ts),
+                    )
+                    self.db.execute("""
+                        DELETE FROM plays
+                        WHERE id NOT IN (
+                            SELECT id FROM plays ORDER BY id DESC LIMIT ?
+                        )
+                    """, (RECENT_LIMIT,))
                 self.version = None
             self.db.execute("INSERT OR REPLACE INTO session VALUES(1, ?, ?, ?, ?, ?, ?, ?)", sample)
         self.previous = sample

@@ -284,6 +284,7 @@ audio_output {{
         until(lambda d: d["elapsed"] >= 17)
         until(lambda d: d["elapsed"] < 2)
         until(lambda d: d["history"][file]["plays"] == 2, 13)
+        self.assertEqual([e["file"] for e in data.get("recent", [])], [file])
         self.assertEqual(len(data["queue"]), 1)
 
     def test_discovery(self):

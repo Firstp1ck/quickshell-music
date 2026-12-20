@@ -18,6 +18,7 @@ Rectangle {
     readonly property int body: 14
     property var library: []
     property var history: ({})
+    property var recent: []
     property bool favoritesOnly: false
     property int sortIndex: 0
     property var queue: []
@@ -43,6 +44,25 @@ Rectangle {
             })
         }
         return rows
+    }
+    readonly property var recentRows: {
+        if (page !== 3) return []
+        const byFile = new Map()
+        for (const song of library) byFile.set(song.file, song)
+        return recent.map((entry, position) => {
+            const track = byFile.get(entry.file)
+            return {
+                id: entry.id,
+                position: position,
+                file: entry.file,
+                played_at: entry.played_at,
+                missing: !track,
+                title: track?.title ?? entry.file.split("/").pop(),
+                artist: track?.artist,
+                album: track?.album,
+                duration: track?.duration
+            }
+        })
     }
     property var stateInfo: ({state: "offline"})
     property string message: ""
@@ -100,6 +120,7 @@ Rectangle {
     function receive(data) {
         if (data.library !== undefined) library = data.library
         if (data.history !== undefined) history = data.history
+        if (data.recent !== undefined) recent = data.recent
         if (data.queue !== undefined) queue = data.queue
         if (data.lists !== undefined) lists = data.lists
         if (data.message !== undefined) {
@@ -131,7 +152,7 @@ Rectangle {
     }
     function activate(item, index) {
         if (!online || item.missing) return
-        if (page === 0) command("start", item.file)
+        if (page === 0 || page === 3) command("start", item.file)
         else if (page === 1) command("playid", item.id)
         else if (item.header) {
             if (!item.count) return
@@ -435,12 +456,14 @@ Rectangle {
         RowLayout {
             spacing: root.unit
             Repeater {
-                model: ["Library", "Queue", "Playlists"]
+                model: ["Library", "Queue", "Playlists", "Last played"]
                 ActionButton {
                     required property string modelData
                     required property int index
-                    objectName: "tab-" + modelData.toLowerCase()
-                    text: modelData + " " + [root.library.length, root.upcomingQueue.length, root.lists.length][index]
+                    readonly property int count: [root.library.length, root.upcomingQueue.length, root.lists.length, root.recent.length][index]
+                    objectName: "tab-" + modelData.toLowerCase().replace(" ", "-")
+                    text: root.width >= 540 ? modelData + " " + count : modelData
+                    hint: modelData + " (" + count + ")"
                     selected: root.page === index
                     onClicked: { root.page = index; root.message = "" }
                 }
@@ -539,7 +562,7 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: root.page === 0 ? root.results : root.page === 1 ? root.upcomingQueue : root.playlistRows
+            model: root.page === 0 ? root.results : root.page === 1 ? root.upcomingQueue : root.page === 2 ? root.playlistRows : root.recentRows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             function scrollBy(distance, keyboard) {
                 cancelFlick()
@@ -571,6 +594,7 @@ Rectangle {
                 readonly property bool header: !!modelData.header
                 readonly property bool entry: root.page === 2 && !header
                 readonly property bool active: root.page === 1 ? modelData.id === root.song.id
+                    : root.page === 3 ? index === 0 && modelData.file === root.song.file
                     : entry && modelData.file === root.song.file
                 width: view.width - 12
                 height: view.rowHeight
@@ -648,13 +672,13 @@ Rectangle {
                                          : root.clock(Number(row.modelData.duration ?? 0))
                     }
                     ActionButton {
-                        visible: !row.entry
-                        text: ["+", "−", "Play"][root.page]
-                        hint: ["Add to queue", "Remove from queue", "Play playlist"][root.page]
+                        visible: !row.entry && !row.modelData.missing
+                        text: ["+", "−", "Play", "+"][root.page]
+                        hint: ["Add to queue", "Remove from queue", "Play playlist", "Add to queue"][root.page]
                         enabled: root.online && (!row.header || row.modelData.count > 0)
                         onClicked: {
                             if (row.header) root.command("load", row.modelData.name)
-                            else if (root.page === 0) root.command("add", row.modelData.file)
+                            else if (root.page === 0 || root.page === 3) root.command("add", row.modelData.file)
                             else root.command("deleteid", row.modelData.id)
                         }
                     }
@@ -664,7 +688,7 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: !view.count
                 color: root.muted
-                text: [root.favoritesOnly ? "No favorites found" : "No tracks found", "Use + in Library to add tracks", "Save a queue to create a playlist"][root.page]
+                text: [root.favoritesOnly ? "No favorites found" : "No tracks found", "Use + in Library to add tracks", "Save a queue to create a playlist", "No recently played tracks yet"][root.page]
             }
         }
         LabelText {

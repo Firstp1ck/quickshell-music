@@ -25,6 +25,10 @@ Playback continues when Pyprland hides the window.
   Browsing leaves playback alone. Click a song to start there, or **Play**
   to start at the beginning. The shuffle icon to the left of each playlist
   starts with a random song and shuffles the remaining tracks.
+- In **Last played**, browse the last 100 played tracks in reverse
+  chronological order. Consecutive plays of the same song collapse into
+  one entry, while earlier repeats separated by other songs stay listed.
+  Click a track to play it or use + to queue it.
 - Starting a playlist replaces the queue and turns off repeat-one. Choosing
   a track or **Play** restores saved order. The saved playlist stays intact.
   Save any queue you want to keep first. Escape hides the window.
