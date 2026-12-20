@@ -17,6 +17,9 @@ Rectangle {
     readonly property int unit: 6
     readonly property int body: 14
     property var library: []
+    property var history: ({})
+    property bool favoritesOnly: false
+    property int sortIndex: 0
     property var queue: []
     property var lists: []
     property var stateInfo: ({state: "offline"})
@@ -29,8 +32,20 @@ Rectangle {
     readonly property real duration: stateInfo.duration ?? 0
     readonly property var results: {
         const needle = search.text.trim().toLocaleLowerCase()
-        if (!needle) return library
-        return library.filter(t => [t.title, t.artist, t.album, t.file].join(" ").toLocaleLowerCase().includes(needle))
+        const rows = library.filter(t => (!favoritesOnly || history[t.file]?.favorite) &&
+            (!needle || [t.title, t.artist, t.album, t.file].join(" ").toLocaleLowerCase().includes(needle)))
+        const order = sortIndex
+        if (order === 4) return rows
+        const stats = order === 1 || order === 2 ? history : null
+        return rows.sort((a, b) => {
+            if (order === 0)
+                return (b.added || b["last-modified"] || "").localeCompare(a.added || a["last-modified"] || "")
+            if (order === 1)
+                return (stats[b.file]?.plays ?? 0) - (stats[a.file]?.plays ?? 0)
+            if (order === 2)
+                return (stats[b.file]?.last ?? 0) - (stats[a.file]?.last ?? 0)
+            return a.title.localeCompare(b.title)
+        })
     }
     signal command(string action, string arg)
     signal dismiss()
@@ -40,6 +55,7 @@ Rectangle {
 
     function receive(data) {
         if (data.library !== undefined) library = data.library
+        if (data.history !== undefined) history = data.history
         if (data.queue !== undefined) queue = data.queue
         if (data.lists !== undefined) lists = data.lists
         if (data.message !== undefined) {
@@ -106,6 +122,26 @@ Rectangle {
             border.color: control.visualFocus ? root.primary : "transparent"
         }
     }
+    component TrackStats: RowLayout {
+        id: stats
+        required property string file
+        readonly property int plays: root.history[file]?.plays ?? 0
+        visible: !!file
+        spacing: root.unit
+        LabelText {
+            color: root.muted
+            font.pixelSize: 12
+            text: stats.plays + (stats.plays === 1 ? " play" : " plays")
+        }
+        ActionButton {
+            selected: !!root.history[stats.file]?.favorite
+            enabled: root.online
+            text: selected ? "" : ""
+            hint: selected ? "Remove from favorites" : "Add to favorites"
+            symbol: true
+            onClicked: root.command("favorite", stats.file)
+        }
+    }
     component Entry: TextField {
         id: field
         Layout.fillWidth: true
@@ -137,6 +173,7 @@ Rectangle {
                 font.pixelSize: 17
                 text: !root.online ? "Connecting to MPD…" : root.song.title ?? "Music"
             }
+            TrackStats { file: root.song.file ?? "" }
             ActionButton { text: ""; symbol: true; hint: "Hide player (Esc)"; onClicked: root.dismiss() }
         }
         LabelText {
@@ -230,7 +267,48 @@ Rectangle {
                 onAccepted: if (root.results.length) root.activate(root.results[0])
                 KeyNavigation.down: view
             }
-            ActionButton { visible: search.text.length > 0; text: "Clear"; onClicked: search.clear() }
+            ActionButton { visible: search.text.length > 0; text: ""; hint: "Clear search"; onClicked: search.clear() }
+            ActionButton {
+                text: root.width >= 560 ? "  Favorites" : ""
+                hint: selected ? "Show all tracks" : "Show favorites only"
+                selected: root.favoritesOnly
+                onClicked: root.favoritesOnly = !root.favoritesOnly
+            }
+            ComboBox {
+                id: sort
+                model: ["Newest", "Most played", "Last played", "Title A–Z", "Folder"]
+                currentIndex: root.sortIndex
+                onActivated: index => root.sortIndex = index
+                implicitWidth: 138
+                implicitHeight: 34
+                font.family: root.face
+                font.pixelSize: 13
+                Accessible.name: "Sort library"
+                palette.window: root.surface
+                palette.base: root.surface
+                palette.text: root.ink
+                palette.buttonText: root.ink
+                palette.highlight: root.hover
+                palette.highlightedText: root.primary
+                contentItem: LabelText {
+                    leftPadding: 10
+                    font: sort.font
+                    text: sort.displayText
+                    color: root.primary
+                }
+                indicator: LabelText {
+                    x: sort.width - width - 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: ""
+                    color: root.primary
+                    font.pixelSize: 12
+                }
+                background: Rectangle {
+                    color: sort.hovered ? root.hover : root.surface
+                    radius: root.unit
+                    border.color: sort.visualFocus ? root.primary : root.line
+                }
+            }
         }
         RowLayout {
             visible: root.page === 1
@@ -302,6 +380,7 @@ Rectangle {
                             }
                         }
                     }
+                    TrackStats { file: row.modelData.file ?? "" }
                     LabelText {
                         visible: root.page !== 2
                         color: root.muted
@@ -324,7 +403,7 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: !view.count
                 color: root.muted
-                text: ["No tracks found", "Use + in Library to add tracks", "Save a queue to create a playlist"][root.page]
+                text: [root.favoritesOnly ? "No favorites found" : "No tracks found", "Use + in Library to add tracks", "Save a queue to create a playlist"][root.page]
             }
         }
         LabelText {

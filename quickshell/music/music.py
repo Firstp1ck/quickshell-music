@@ -5,7 +5,12 @@ import select
 import socket
 import sys
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from history import History
+from library import Downloads, Library, SCAN_SECONDS
 
 MUSIC = Path(os.environ.get("MPD_MUSIC_DIR", Path.home() / "Musik")).expanduser()
 PLAYLISTS = MUSIC / "Playlists"
@@ -53,7 +58,7 @@ def tracks(fields):
             items.append({"file": value})
         elif key in ("directory", "playlist"):
             continue
-        elif items and key in ("title", "artist", "album", "duration", "id"):
+        elif items and key in ("title", "artist", "album", "duration", "id", "added", "last-modified"):
             items[-1].setdefault(key, value)
     for item in items:
         path = Path(item["file"])
@@ -162,9 +167,15 @@ def display(mpd, bar):
         emit(state=state, current=song, mode=mode, shuffle=status["random"] == "1",
              elapsed=float(status.get("elapsed", 0)), duration=float(status.get("duration", 0)),
              updating="updating_db" in status, error=status.get("error", ""))
+    return status, song
 
 
-def watch(mpd, bar):
+def watch(mpd, bar, worker):
+    history = History()
+    folders = Library(MUSIC)
+    scan = None
+    next_scan = 0
+    refresh = False
     inputs = [mpd.sock] if bar else [mpd.sock, sys.stdin]
     library = []
     pending = b""
@@ -178,12 +189,47 @@ def watch(mpd, bar):
             if "playlist" in changes:
                 emit(queue=tracks(mpd.call("playlistinfo")))
             emit(lists=sorted(p.stem for p in PLAYLISTS.glob("*.m3u8")))
-        display(mpd, bar)
+        status, song = display(mpd, bar)
+        owner = history.claim()
+        delay = history.observe(status, song) if owner else None
+        deadline = time.monotonic() + delay if delay is not None else float("inf")
         mpd.send("idle", "player", "options", "playlist", "database", "update")
-        ready = select.select(inputs, [], [])[0]
+        while True:
+            if not bar:
+                snapshot = history.snapshot()
+                if snapshot is not None:
+                    emit(history=snapshot)
+            now = time.monotonic()
+            if owner and now >= next_scan:
+                # Probing and moving a large download must not block MPD events.
+                if scan is None:
+                    scan = worker.submit(folders.scan)
+                if scan.done():
+                    refresh = scan.result() or refresh
+                    scan = None
+                    next_scan = now + SCAN_SECONDS
+                else:
+                    next_scan = now + 0.25
+            update = refresh and "updating_db" not in status
+            if update or time.monotonic() >= deadline or (not owner and history.claim()):
+                ready = []
+                break
+            wake = min(deadline, next_scan if owner else now + 1)
+            if not bar:
+                wake = min(wake, now + 1)
+            ready = select.select(inputs, [], [], max(0, wake - time.monotonic()))[0]
+            if ready:
+                break
         if mpd.sock not in ready:
             mpd.send("noidle")
         changes = {value for _, value in mpd.response()}
+        if update:
+            try:
+                mpd.call("update")
+                refresh = False
+            except ValueError as exc:
+                print(f"MPD update failed: {exc}", file=sys.stderr)
+                refresh = False
         if not bar and sys.stdin in ready:
             chunk = os.read(sys.stdin.fileno(), 65536)
             if not chunk:
@@ -193,7 +239,14 @@ def watch(mpd, bar):
                 line, pending = pending.split(b"\n", 1)
                 action, arg = json.loads(line)
                 try:
-                    control(mpd, action, arg, library)
+                    if action == "favorite":
+                        if not arg or not any(t["file"] == arg for t in library):
+                            raise ValueError("Track is no longer in the library")
+                        history.toggle(arg)
+                    else:
+                        if action == "seek" and float(arg) <= 1:
+                            history.note_seek()
+                        control(mpd, action, arg, library)
                     emit(message=("Saved " + arg) if action == "save" else "")
                 except (ValueError, FileNotFoundError, PermissionError) as exc:
                     emit(message=str(exc))
@@ -201,12 +254,16 @@ def watch(mpd, bar):
 
 if __name__ == "__main__":
     mode = sys.argv[1]
+    if mode == "enable-downloads":
+        Downloads(MUSIC).enable()
+        sys.exit(0)
     try:
         client = Connection()
         if mode in MODES:
             control(client, mode)
         else:
-            watch(client, mode == "bar")
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                watch(client, mode == "bar", worker)
     except BrokenPipeError:
         pass
     except OSError as exc:

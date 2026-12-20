@@ -2,6 +2,7 @@
 import json
 import os
 import select
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -43,6 +44,7 @@ audio_output {{
 }}
 ''')
         self.env = dict(os.environ, HOME=str(self.home), MPD_MUSIC_DIR=str(self.root),
+                        XDG_STATE_HOME=str(self.home / "state"), XDG_CONFIG_HOME=str(self.home / "settings"),
                         MPD_HOST="127.0.0.1", MPD_PORT=str(port))
         self.daemon = subprocess.Popen(["mpd", "--no-daemon", config], env=self.env,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -77,7 +79,7 @@ audio_output {{
             self.assertIn("repeat: " + flags[0], status)
             self.assertIn("single: " + flags[1], status)
 
-    def test_panel(self):
+    def panel(self, state="stop"):
         panel = subprocess.Popen(["python3", SCRIPT, "panel"], env=self.env, stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE)
         self.addCleanup(panel.stdin.close)
@@ -86,9 +88,9 @@ audio_output {{
         buffer = b""
         data = {}
 
-        def until(condition):
+        def until(condition, timeout=4):
             nonlocal buffer
-            deadline = time.monotonic() + 4
+            deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 if b"\n" not in buffer:
                     if not select.select([panel.stdout], [], [], 0.25)[0]:
@@ -107,7 +109,11 @@ audio_output {{
             panel.stdin.write((json.dumps([action, arg]) + "\n").encode())
             panel.stdin.flush()
 
-        until(lambda d: d.get("state") == "stop")
+        until(lambda d: d.get("state") == state)
+        return data, send, until
+
+    def test_panel(self):
+        data, send, until = self.panel()
         self.assertCountEqual([t["file"] for t in data["library"]], self.files)
         for file in self.files:
             send("add", file)
@@ -143,6 +149,76 @@ audio_output {{
         until(lambda d: d["shuffle"])
         self.mpc("stop")
         until(lambda d: d["state"] == "stop")
+
+    def test_favorites(self):
+        data, send, until = self.panel()
+        file = self.files[0]
+        send("favorite", file)
+        until(lambda d: d.get("history", {}).get(file, {}).get("favorite"))
+        self.assertEqual(data["history"][file]["plays"], 0)
+        _, second, updated = self.panel()
+        updated(lambda d: d.get("history", {}).get(file, {}).get("favorite"))
+        second("favorite", file)
+        until(lambda d: not d["history"][file]["favorite"])
+        send("favorite", "missing.wav")
+        until(lambda d: "no longer" in d.get("message", ""))
+
+    def test_background_listening(self):
+        bars = []
+        for _ in range(2):
+            bar = subprocess.Popen(["python3", SCRIPT, "bar"], env=self.env, stdout=subprocess.DEVNULL)
+            self.addCleanup(self.stop, bar)
+            bars.append(bar)
+        file = self.files[0]
+        self.mpc("add", file)
+        time.sleep(0.25)
+        start = time.monotonic()
+        self.mpc("play")
+        time.sleep(1)
+        self.mpc("pause")
+        data, _, until = self.panel("pause")
+        time.sleep(1)
+        self.mpc("play")
+        until(lambda d: d.get("history", {}).get(file, {}).get("plays"), 13)
+        self.assertGreaterEqual(time.monotonic() - start, 11)
+        time.sleep(1)
+        self.mpc("stop")
+        until(lambda d: d["state"] == "stop")
+        self.assertEqual(data["history"][file]["plays"], 1)
+        self.assertTrue(all(bar.poll() is None for bar in bars))
+
+    def test_repeat_one(self):
+        data, send, until = self.panel()
+        file = self.files[0]
+        send("one")
+        send("start", file)
+        until(lambda d: d.get("history", {}).get(file, {}).get("plays") == 1, 13)
+        send("seek", "18")
+        until(lambda d: d["elapsed"] >= 17)
+        until(lambda d: d["elapsed"] < 2)
+        until(lambda d: d["history"][file]["plays"] == 2, 13)
+        self.assertEqual(len(data["queue"]), 1)
+
+    def test_discovery(self):
+        marker = Path(self.env["XDG_CONFIG_HOME"]) / "quickshell-music/move-downloads"
+        subprocess.run(["python3", SCRIPT, "enable-downloads"], env=self.env, check=True, timeout=3)
+        self.assertTrue(marker.is_file())
+        inbox = self.home / "Downloads"
+        inbox.mkdir()
+        deep = self.home / "album/disk/tracks"
+        deep.mkdir(parents=True)
+        (self.root / "linked").symlink_to(self.home / "album")
+        data, _, until = self.panel()
+        self.assertTrue(all(t.get("added") or t.get("last-modified") for t in data["library"]))
+        incoming = inbox / "new.wav"
+        shutil.copyfile(self.root / self.files[0], incoming)
+        shutil.copyfile(incoming, deep / "song.wav")
+        until(lambda d: {"linked/disk/tracks/song.wav", "Downloads/new.wav"} <=
+              {t["file"] for t in d["library"]}, 12)
+        self.assertFalse(os.path.lexists(incoming))
+        self.assertFalse((self.root / "Downloads/new.wav").is_symlink())
+        self.assertEqual((self.root / "Downloads/new.wav").read_bytes(), (self.root / self.files[0]).read_bytes())
+        self.assertTrue((deep / "song.wav").is_file())
 
 
 if __name__ == "__main__":

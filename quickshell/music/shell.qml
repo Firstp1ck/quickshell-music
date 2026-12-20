@@ -22,7 +22,7 @@ FloatingWindow {
 
     Process {
         id: backend
-        command: ["python3", Quickshell.shellDir + "/music.py", "panel"]
+        command: ["python3", "-u", Quickshell.shellDir + "/music.py", "panel"]
         stdinEnabled: true
         running: true
         stdout: SplitParser {

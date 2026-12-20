@@ -9,6 +9,10 @@ Playback continues when Pyprland hides the window.
   Middle-click toggles playback. Right-click opens the controls.
 - Search the library with Ctrl+F. Click a track to queue it and play it
   immediately, or use + to queue it without interrupting playback.
+- Click the star beside a song to favorite it. **Favorites** filters the
+  library and works together with search. Sort by **Newest** (date added
+  to MPD), **Most played**, **Last played**, **Title A–Z**, or **Folder**.
+  Sorting leaves the queue and saved playlists in their original order.
 - In Queue, click a track to play it or use − to remove it. To create a
   playlist, enter a new name and select **Save queue**.
 - In Playlists, **Play** replaces the queue. Save any queue you want to keep
@@ -21,6 +25,43 @@ music directory. A missing track prevents a playlist from loading.
 
 The bar hides titles under a `.NSFW` path component. This only changes
 the label and tooltip. MPD clients still have access to the indexed metadata.
+
+## Listening history and discovery
+
+A song earns one play after ten seconds of playback. Pauses preserve the
+time already heard. Skipping ahead adds no listening time. A repeat can
+earn another play. When another MPD client seeks to zero right as the
+same song loops, the playback events can look identical. The player uses
+timing to infer a repeat in that case.
+
+One monitor tracks playback even with several bars
+and the panel open. Leave at least one instance running. History starts
+when tracking starts and is keyed by the song's MPD path, so renaming
+a track gives it a fresh record. Counts and stars live in
+`$XDG_STATE_HOME/quickshell-music/library.sqlite3` (normally under
+`~/.local/state`). The player leaves audio tags untouched.
+
+The monitor checks the music tree every few seconds, including linked
+folders. Enable external symlinks in MPD to include linked collections.
+MPD still decides which formats and folders to index.
+
+### Optional Downloads import
+
+To **move** new audio files from the top level of `~/Downloads` into
+the music root's `Downloads` folder, run this once from the repository.
+
+```sh
+python3 quickshell/music/music.py enable-downloads
+```
+
+The importer needs GNU mv with `--update=none-fail`, fuser and ffprobe.
+It records existing audio files at activation and waits for newly arrived
+files to stay unchanged across two scans, close and pass the audio probe.
+It skips hidden files, symlinks, subfolders and common partial downloads.
+Name collisions get numbered suffixes. Successful imports leave no copy
+or link in the inbox. As with any file in the music root, MPD clients can
+read imported titles. To disable future moves, remove
+`${XDG_CONFIG_HOME:-~/.config}/quickshell-music/move-downloads`.
 
 ## Setup
 
