@@ -110,7 +110,8 @@ Enable MPD's state file to retain the volume across restarts.
    music section from [the sample config](pypr/config.toml).
    To also open the player as a normal floating window from your app
    launcher, copy [the desktop entry](desktop/quickshell-music.desktop)
-   to `~/.local/share/applications/`.
+   to `~/.local/share/applications/` and `quickshell/music/icon.svg` to
+   `~/.local/share/icons/hicolor/scalable/apps/quickshell-music.svg`.
 4. Add the [Waybar module](waybar/config.jsonc) to your config, preserving
    any existing center modules. Import `music.css` at the top of your
    Waybar stylesheet with `@import "music.css";`. The context menu uses

@@ -282,6 +282,16 @@ Rectangle {
         spacing: root.unit
         RowLayout {
             spacing: root.unit
+            Image {
+                objectName: "appIcon"
+                source: Qt.resolvedUrl("icon.svg")
+                sourceSize: Qt.size(26, 26)
+                Layout.preferredWidth: 26
+                Layout.preferredHeight: 26
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+            }
             LabelText {
                 Layout.fillWidth: true
                 color: root.primary

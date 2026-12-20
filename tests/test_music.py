@@ -77,7 +77,9 @@ audio_output {{
         self.assertIn("pragma AppId quickshell.music.window", SCRIPT.with_name("window.qml").read_text())
         desktop = (CONFIG / "desktop/quickshell-music.desktop").read_text()
         self.assertIn("StartupWMClass=quickshell.music.window", desktop)
+        self.assertIn("Icon=quickshell-music", desktop)
         self.assertIn("launch-window.sh", desktop)
+        self.assertTrue(SCRIPT.with_name("icon.svg").is_file())
         self.assertIn("music-window-float", (CONFIG / "hypr/music.lua").read_text())
         for key, flags in [("one", ("on", "on")), ("repeat", ("on", "off")), ("off", ("off", "off"))]:
             subprocess.run(["sh", "-c", actions[key]], env=self.env, check=True, timeout=4)
