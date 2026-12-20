@@ -96,6 +96,24 @@ audio_output {{
                 subprocess.run(["sh", "-c", command], env=self.env, check=True, timeout=4)
                 self.assertEqual(self.mpc("status", "%volume%").strip(), f"{expected}%")
 
+    def test_volume_monitor(self):
+        monitor = subprocess.Popen(["python3", SCRIPT, "watch-volume"], env=self.env,
+                                   stdout=subprocess.PIPE, text=True)
+        self.addCleanup(monitor.stdout.close)
+        self.addCleanup(self.stop, monitor)
+
+        def expect(level):
+            self.assertTrue(select.select([monitor.stdout], [], [], 2)[0])
+            self.assertEqual(monitor.stdout.readline().strip(), str(level))
+
+        expect(100)
+        subprocess.run(["sh", "-c", self.module["on-scroll-down"]], env=self.env, check=True, timeout=4)
+        expect(95)
+        _, send, until = self.panel()
+        send("volume", 0)
+        expect(0)
+        until(lambda d: d["volume"] == 0)
+
     def panel(self, state="stop"):
         panel = subprocess.Popen(["python3", SCRIPT, "panel"], env=self.env, stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE)

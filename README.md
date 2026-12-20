@@ -9,6 +9,9 @@ Playback continues when Pyprland hides the window.
   Middle-click toggles playback. Right-click opens the controls.
   Scroll up or down over the title to raise or lower MPD volume by
   five percentage points per step.
+- When MPD volume changes, the percentage appears in the center of the
+  focused screen and fades away three seconds after the last change. It works
+  with the player hidden and lets clicks pass through.
 - Drag the music volume slider from 0 to 100%, scroll over it, or use its
   arrow keys. Click the speaker to mute and restore the last audible level.
   If the panel starts muted, unmuting defaults to 25%.
@@ -107,7 +110,7 @@ Enable MPD's state file to retain the volume across restarts.
    cp -n waybar/music_menu.xml waybar/music.css ~/.config/waybar/
    ```
 
-3. Add [the floating window rules](hypr/music.lua) to your Hyprland Lua
+3. Add [the window rules and volume overlay startup](hypr/music.lua) to your Hyprland Lua
    configuration. Enable the scratchpads plugin in Pyprland and add the
    music section from [the sample config](pypr/config.toml).
    To also open the player as a normal floating window from your app
@@ -118,7 +121,9 @@ Enable MPD's state file to retain the volume across restarts.
    any existing center modules. Import `music.css` at the top of your
    Waybar stylesheet with `@import "music.css";`. The context menu uses
    your existing GTK menu styles.
-5. Reload Hyprland, Pyprland and Waybar. Click the music module to open
+5. Reload Hyprland, Pyprland and Waybar. For the current session, run
+   `qs -d -n -p "$HOME/.config/quickshell/music/volume.qml"` once. Hyprland
+   starts the overlay at subsequent logins. Click the music module to open
    the window. The player runs independently of your default Quickshell
    configuration.
 

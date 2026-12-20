@@ -1,3 +1,7 @@
+hl.on("hyprland.start", function()
+    hl.exec_cmd('qs -n -p "$HOME/.config/quickshell/music/volume.qml"')
+end)
+
 hl.window_rule({
     name = "pypr-music-float",
     match = { class = "quickshell.music" },

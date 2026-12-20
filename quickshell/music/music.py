@@ -217,6 +217,16 @@ def display(mpd, bar):
     return status, song
 
 
+def watch_volume(mpd):
+    while True:
+        status = dict(mpd.call("status"))
+        print(status.get("volume", "-1"), flush=True)
+        mpd.send("idle", "mixer")
+        # MPD can stay idle indefinitely. Keep the socket timeout for replies.
+        select.select([mpd.sock], [], [])
+        mpd.response()
+
+
 def watch(mpd, bar, worker):
     history = History()
     folders = Library(MUSIC)
@@ -342,6 +352,8 @@ if __name__ == "__main__":
         client = Connection()
         if mode in MODES:
             control(client, mode)
+        elif mode == "watch-volume":
+            watch_volume(client)
         else:
             with ThreadPoolExecutor(max_workers=1) as worker:
                 watch(client, mode == "bar", worker)
