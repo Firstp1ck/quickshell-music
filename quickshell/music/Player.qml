@@ -22,6 +22,28 @@ Rectangle {
     property int sortIndex: 0
     property var queue: []
     property var lists: []
+    property var expanded: []
+    readonly property var playlistRows: {
+        if (page !== 2) return []
+        const byFile = new Map()
+        if (expanded.length) {
+            for (const song of library) byFile.set(song.file, song)
+        }
+        const rows = []
+        for (const list of lists) {
+            const open = expanded.includes(list.name)
+            rows.push({header: true, name: list.name, title: list.name, count: list.files.length,
+                       error: list.error, open: open})
+            if (!open) continue
+            list.files.forEach((file, position) => {
+                const track = byFile.get(file)
+                rows.push({name: list.name, position: position, file: file, missing: !track,
+                           title: track?.title ?? file.split("/").pop(), artist: track?.artist,
+                           album: track?.album, duration: track?.duration})
+            })
+        }
+        return rows
+    }
     property var stateInfo: ({state: "offline"})
     property string message: ""
     property int page: 0
@@ -47,7 +69,7 @@ Rectangle {
             return a.title.localeCompare(b.title)
         })
     }
-    signal command(string action, string arg)
+    signal command(string action, var arg)
     signal dismiss()
     color: surface
     radius: 10
@@ -76,11 +98,18 @@ Rectangle {
     function clock(seconds) {
         return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0")
     }
-    function activate(item) {
-        if (!online) return
+    function activate(item, index) {
+        if (!online || item.missing) return
         if (page === 0) command("start", item.file)
         else if (page === 1) command("playid", item.id)
-        else command("load", item)
+        else if (item.header) {
+            if (!item.count) return
+            expanded = item.open ? expanded.filter(name => name !== item.name) : expanded.concat([item.name])
+            view.currentIndex = index
+            view.positionViewAtIndex(index, ListView.Beginning)
+        } else {
+            command("load_at", {name: item.name, index: item.position, file: item.file})
+        }
     }
     Timer {
         id: tick
@@ -325,7 +354,8 @@ Rectangle {
         }
         LabelText {
             visible: root.page === 2
-            text: "Play a playlist to replace the current queue."
+            text: "Expand a playlist to choose a track. Playback replaces the queue."
+            font.pixelSize: 12
             color: root.muted
             Layout.fillWidth: true
         }
@@ -335,57 +365,78 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: root.page === 0 ? root.results : root.page === 1 ? root.queue : root.lists
+            model: root.page === 0 ? root.results : root.page === 1 ? root.queue : root.playlistRows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            Keys.onReturnPressed: if (currentIndex >= 0) root.activate(model[currentIndex])
+            Keys.onReturnPressed: if (currentIndex >= 0) root.activate(model[currentIndex], currentIndex)
             delegate: Rectangle {
                 id: row
                 required property var modelData
                 required property int index
-                readonly property bool active: root.page === 1 && modelData.id === root.song.id
+                readonly property bool header: !!modelData.header
+                readonly property bool entry: root.page === 2 && !header
+                readonly property bool active: root.page === 1 ? modelData.id === root.song.id
+                    : entry && modelData.file === root.song.file
                 width: view.width - 12
                 height: view.height / Math.max(1, Math.floor(view.height / 40))
                 radius: root.unit
-                color: click.hovered ? root.hover : active ? root.selection : "transparent"
+                color: click.hovered ? root.hover : active || (header && modelData.open) ? root.selection : "transparent"
                 border.color: view.activeFocus && ListView.isCurrentItem ? root.primary : "transparent"
                 RowLayout {
                     anchors.fill: parent
                     spacing: root.unit
+                    ActionButton {
+                        visible: row.header
+                        text: ""
+                        symbol: true
+                        hint: "Shuffle " + (row.modelData.name ?? "")
+                        enabled: root.online && !!row.modelData.count
+                        onClicked: root.command("shuffle_list", row.modelData.name)
+                    }
+                    LabelText {
+                        visible: row.entry
+                        Layout.preferredWidth: 34
+                        horizontalAlignment: Text.AlignRight
+                        color: row.active ? root.primary : root.muted
+                        font.pixelSize: 12
+                        text: row.entry ? String(row.modelData.position + 1) : ""
+                    }
                     Button {
                         id: click
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        enabled: root.online
+                        enabled: root.online && !row.modelData.missing && (!row.header || row.modelData.count > 0)
                         focusPolicy: Qt.NoFocus
                         hoverEnabled: true
                         background: null
-                        Accessible.name: root.page === 2 ? "Play " + row.modelData : "Play " + row.modelData.title
-                        onClicked: root.activate(row.modelData)
+                        Accessible.name: (row.header ? (row.modelData.open ? "Collapse " : "Expand ") : "Play ")
+                                         + row.modelData.title
+                        onClicked: root.activate(row.modelData, row.index)
                         contentItem: ColumnLayout {
                             spacing: 0
                             LabelText {
                                 Layout.fillWidth: true
-                                text: root.page === 2 ? String(row.modelData) : row.modelData.title ?? ""
-                                color: row.active ? root.primary : root.ink
-                                font.bold: row.active || root.page === 2
+                                text: (row.header ? (row.modelData.open ? "  " : "  ") : "") + (row.modelData.title ?? "")
+                                color: row.active || (row.header && row.modelData.open) ? root.primary : root.ink
+                                font.bold: row.active || row.header
                             }
                             LabelText {
                                 Layout.fillWidth: true
-                                visible: root.page !== 2
-                                color: root.muted
+                                visible: !row.header
+                                color: row.modelData.missing ? root.warning : root.muted
                                 font.pixelSize: 11
-                                text: [row.modelData.artist, row.modelData.album].filter(Boolean).join("  /  ")
+                                text: row.modelData.missing ? "Missing from library"
+                                    : [row.modelData.artist, row.modelData.album].filter(Boolean).join("  /  ")
                             }
                         }
                     }
                     LabelText {
-                        visible: !!row.modelData.file
+                        visible: !!row.modelData.file && !row.modelData.missing
                         color: root.muted
                         font.pixelSize: 12
                         text: root.playCount(row.modelData.file)
                     }
                     ActionButton {
-                        visible: !!row.modelData.file
+                        visible: !!row.modelData.file && !row.modelData.missing
                         selected: !!root.history[row.modelData.file]?.favorite
                         enabled: root.online
                         text: selected ? "" : ""
@@ -394,17 +445,19 @@ Rectangle {
                         onClicked: root.command("favorite", row.modelData.file)
                     }
                     LabelText {
-                        visible: root.page !== 2
-                        color: root.muted
+                        visible: !row.modelData.missing
+                        color: row.modelData.error ? root.warning : root.muted
                         font.pixelSize: 12
-                        text: root.clock(Number(row.modelData.duration ?? 0))
+                        text: row.header ? (row.modelData.error || row.modelData.count + (row.modelData.count === 1 ? " track" : " tracks"))
+                                         : root.clock(Number(row.modelData.duration ?? 0))
                     }
                     ActionButton {
+                        visible: !row.entry
                         text: ["+", "−", "Play"][root.page]
                         hint: ["Add to queue", "Remove from queue", "Play playlist"][root.page]
-                        enabled: root.online
+                        enabled: root.online && (!row.header || row.modelData.count > 0)
                         onClicked: {
-                            if (root.page === 2) root.activate(row.modelData)
+                            if (row.header) root.command("load", row.modelData.name)
                             else if (root.page === 0) root.command("add", row.modelData.file)
                             else root.command("deleteid", row.modelData.id)
                         }

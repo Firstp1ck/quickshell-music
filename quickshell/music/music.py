@@ -1,6 +1,7 @@
 """Local MPD controls for Waybar and the Quickshell music scratchpad."""
 import json
 import os
+import random
 import select
 import socket
 import sys
@@ -93,10 +94,32 @@ def save(name, queue):
             raise ValueError("That playlist already exists. Choose a new name.") from None
 
 
-def load(mpd, name, library):
+def playlist_files(name):
     entries = playlist_path(name).read_text(encoding="utf-8-sig").splitlines()
-    files = [os.path.normpath("Playlists/" + line) for line in entries
-             if line and not line.startswith("#")]
+    return [os.path.normpath("Playlists/" + line) for line in entries
+            if line and not line.startswith("#")]
+
+
+def playlist_catalog():
+    lists = []
+    for path in sorted(PLAYLISTS.glob("*.m3u8")):
+        try:
+            files = playlist_files(path.stem)
+        except (OSError, ValueError):
+            lists.append(dict(name=path.stem, files=[], error="Cannot read playlist"))
+        else:
+            lists.append(dict(name=path.stem, files=files))
+    return lists
+
+
+def load(mpd, name, library, *, selection=None, shuffle=False):
+    files = playlist_files(name)
+    start = 0
+    if selection is not None:
+        start = selection.get("index")
+        if (type(start) is not int or not 0 <= start < len(files)
+                or files[start] != selection.get("file")):
+            raise ValueError("Playlist changed. Select the track again.")
     available = {t["file"] for t in library}
     if not files or any(f not in available for f in files):
         raise ValueError("Empty playlist or missing track. Refresh the library.")
@@ -110,9 +133,18 @@ def load(mpd, name, library):
         for song in added:
             mpd.call("deleteid", song)
         raise
-    mpd.call("playid", added[0])
+    # Enable random mode after selecting the first song so the remaining
+    # tracks are shuffled around it, including those earlier in the list.
+    mpd.call("random", 0)
+    status = dict(mpd.call("status"))
+    if status["single"] != "0":
+        mpd.call("single", 0)
+        mpd.call("repeat", 0)
+    mpd.call("playid", added[random.randrange(len(added)) if shuffle else start])
     for song in old:
         mpd.call("deleteid", song["id"])
+    if shuffle:
+        mpd.call("random", 1)
 
 
 def control(mpd, action, arg=None, library=()):
@@ -140,8 +172,12 @@ def control(mpd, action, arg=None, library=()):
         mpd.call("seekcur", float(arg))
     elif action == "save":
         save(arg, tracks(mpd.call("playlistinfo")))
-    elif action == "load":
-        load(mpd, arg, library)
+    elif action in ("load", "shuffle_list"):
+        load(mpd, arg, library, shuffle=action == "shuffle_list")
+    elif action == "load_at":
+        if not isinstance(arg, dict) or not isinstance(arg.get("name"), str):
+            raise ValueError("Invalid playlist selection")
+        load(mpd, arg["name"], library, selection=arg)
     else:
         raise ValueError("Unknown control")
 
@@ -178,6 +214,7 @@ def watch(mpd, bar, worker):
     refresh = False
     inputs = [mpd.sock] if bar else [mpd.sock, sys.stdin]
     library = []
+    catalog = None
     pending = b""
     changes = {"database", "playlist"}
     while True:
@@ -188,7 +225,10 @@ def watch(mpd, bar, worker):
                 emit(library=library)
             if "playlist" in changes:
                 emit(queue=tracks(mpd.call("playlistinfo")))
-            emit(lists=sorted(p.stem for p in PLAYLISTS.glob("*.m3u8")))
+            current = playlist_catalog()
+            if current != catalog:
+                catalog = current
+                emit(lists=catalog)
         status, song = display(mpd, bar)
         owner = history.claim()
         delay = history.observe(status, song) if owner else None

@@ -119,7 +119,7 @@ audio_output {{
             send("add", file)
         until(lambda d: len(d["queue"]) == 2)
         send("save", "Night 01")
-        until(lambda d: d.get("lists") == ["Night 01"])
+        until(lambda d: d.get("lists") == [{"name": "Night 01", "files": self.files}])
         playlist = self.root / "Playlists/Night 01.m3u8"
         original = playlist.read_bytes()
         send("deleteid", data["queue"][0]["id"])
@@ -149,6 +149,60 @@ audio_output {{
         until(lambda d: d["shuffle"])
         self.mpc("stop")
         until(lambda d: d["state"] == "stop")
+
+    def make_playlist(self, files):
+        path = self.root / 'Playlists/Night "雪".m3u8'
+        path.parent.mkdir()
+        path.write_text("#EXTM3U\n" + "".join("../" + name + "\n" for name in files), encoding="utf-8-sig")
+        return path
+
+    def test_playlist_selection(self):
+        files = self.files * 2
+        path = self.make_playlist(files)
+        self.mpc("add", self.files[1])
+        self.mpc("random", "on")
+        data, send, until = self.panel()
+        self.assertEqual(data["lists"], [{"name": path.stem, "files": files}])
+        self.assertEqual(self.mpc("-f", "%file%", "playlist").splitlines(), self.files[1:])
+        send("load_at", dict(name=path.stem, index=2, file=files[2]))
+        until(lambda d: d["state"] == "play" and len(d["queue"]) == len(files))
+        self.assertEqual(data["current"]["id"], data["queue"][2]["id"])
+        self.assertFalse(data["shuffle"])
+        send("next")
+        until(lambda d: d["current"]["id"] == d["queue"][3]["id"])
+        send("previous")
+        until(lambda d: d["current"]["id"] == d["queue"][2]["id"])
+        original = data["queue"]
+        for idx in (-1, len(files)):
+            send("load_at", dict(name=path.stem, index=idx, file=files[0]))
+            until(lambda d: "Playlist changed" in d.get("message", ""))
+        path.write_text("../" + files[1] + "\n")
+        send("load_at", dict(name=path.stem, index=0, file=files[0]))
+        until(lambda d: d["lists"][0]["files"] == files[1:2])
+        self.assertEqual(data["queue"], original)
+        self.assertEqual(data["current"]["id"], original[2]["id"])
+
+    def test_playlist_shuffle(self):
+        files = self.files * 3
+        path = self.make_playlist(files)
+        saved = path.read_bytes()
+        self.mpc("add", files[0])
+        data, send, until = self.panel()
+        send("one")
+        until(lambda d: d.get("mode") == "one")
+        send("shuffle_list", path.stem)
+        until(lambda d: d["state"] == "play" and d["shuffle"] and len(d["queue"]) == len(files))
+        self.assertEqual(data["mode"], "off")
+        self.assertEqual([t["file"] for t in data["queue"]], files)
+        seen = []
+        for _ in files:
+            current = data["current"]["id"]
+            seen.append(current)
+            send("next")
+            until(lambda d: d["state"] == "stop" or d["current"]["id"] != current)
+        self.assertEqual(data["state"], "stop")
+        self.assertCountEqual(seen, [t["id"] for t in data["queue"]])
+        self.assertEqual(path.read_bytes(), saved)
 
     def test_favorites(self):
         data, send, until = self.panel()

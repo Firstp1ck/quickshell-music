@@ -15,8 +15,13 @@ Playback continues when Pyprland hides the window.
   Sorting leaves the queue and saved playlists in their original order.
 - In Queue, click a track to play it or use − to remove it. To create a
   playlist, enter a new name and select **Save queue**.
-- In Playlists, **Play** replaces the queue. Save any queue you want to keep
-  before loading a playlist. Escape hides the window.
+- In Playlists, click a name to expand or collapse its numbered tracks.
+  Browsing leaves playback alone. Click a song to start there, or **Play**
+  to start at the beginning. The shuffle icon to the left of each playlist
+  starts with a random song and shuffles the remaining tracks.
+- Starting a playlist replaces the queue and turns off repeat-one. Choosing
+  a track or **Play** restores saved order. The saved playlist stays intact.
+  Save any queue you want to keep first. Escape hides the window.
 
 Playlists are UTF-8 M3U8 files in `~/Musik/Playlists`, with paths relative
 to that directory. Saving never overwrites an existing name. Only local
