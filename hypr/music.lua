@@ -4,3 +4,11 @@ hl.window_rule({
     float = true,
     border_size = 0,
 })
+
+hl.window_rule({
+    name = "music-window-float",
+    match = { class = "quickshell.music.window" },
+    float = true,
+    center = true,
+    border_size = 0,
+})

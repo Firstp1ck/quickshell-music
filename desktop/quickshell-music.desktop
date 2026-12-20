@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+GenericName=MPD Music Player
+Comment=Searchable MPD music player
+Exec=sh -c "exec \\$HOME/.config/quickshell/music/launch-window.sh"
+Icon=elisa
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=mpd;audio;player;playlist;
+StartupWMClass=quickshell.music.window
+StartupNotify=false

@@ -101,9 +101,12 @@ Enable MPD's state file to retain the volume across restarts.
    cp -n waybar/music_menu.xml waybar/music.css ~/.config/waybar/
    ```
 
-3. Add [the floating window rule](hypr/music.lua) to your Hyprland Lua
+3. Add [the floating window rules](hypr/music.lua) to your Hyprland Lua
    configuration. Enable the scratchpads plugin in Pyprland and add the
    music section from [the sample config](pypr/config.toml).
+   To also open the player as a normal floating window from your app
+   launcher, copy [the desktop entry](desktop/quickshell-music.desktop)
+   to `~/.local/share/applications/`.
 4. Add the [Waybar module](waybar/config.jsonc) to your config, preserving
    any existing center modules. Import `music.css` at the top of your
    Waybar stylesheet with `@import "music.css";`. The context menu uses

@@ -46,6 +46,7 @@ Rectangle {
     }
     property var stateInfo: ({state: "offline"})
     property string message: ""
+    property string dismissHint: "Hide player (Esc)"
     property int page: 0
     property real elapsed: 0
     property int lastAudible: 25
@@ -282,7 +283,7 @@ Rectangle {
                 symbol: true
                 onClicked: root.command("favorite", root.song.file)
             }
-            ActionButton { text: ""; symbol: true; hint: "Hide player (Esc)"; onClicked: root.dismiss() }
+            ActionButton { text: ""; symbol: true; hint: root.dismissHint; onClicked: root.dismiss() }
         }
         LabelText {
             Layout.fillWidth: true

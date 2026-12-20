@@ -74,6 +74,11 @@ audio_output {{
         self.assertEqual("fromTop", pads["music"]["animation"])
         self.assertEqual(self.module["on-click"], "pypr toggle music")
         self.assertIn("pragma AppId " + pads["music"]["class"], SCRIPT.with_name("shell.qml").read_text())
+        self.assertIn("pragma AppId quickshell.music.window", SCRIPT.with_name("window.qml").read_text())
+        desktop = (CONFIG / "desktop/quickshell-music.desktop").read_text()
+        self.assertIn("StartupWMClass=quickshell.music.window", desktop)
+        self.assertIn("launch-window.sh", desktop)
+        self.assertIn("music-window-float", (CONFIG / "hypr/music.lua").read_text())
         for key, flags in [("one", ("on", "on")), ("repeat", ("on", "off")), ("off", ("off", "off"))]:
             subprocess.run(["sh", "-c", actions[key]], env=self.env, check=True, timeout=4)
             status = self.mpc("status")
