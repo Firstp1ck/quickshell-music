@@ -10,6 +10,8 @@
     "max-length": 34,
     "on-click": "pypr toggle music",
     "on-click-middle": "mpc toggle",
+    "on-scroll-up": "mpc -q volume +5",
+    "on-scroll-down": "mpc -q volume -5",
     "exec-on-event": false,
     "menu": "on-click-right",
     "menu-file": "$HOME/.config/waybar/music_menu.xml",

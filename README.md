@@ -7,6 +7,8 @@ Playback continues when Pyprland hides the window.
 
 - Left-click the Waybar title to show or hide the Pyprland scratchpad.
   Middle-click toggles playback. Right-click opens the controls.
+  Scroll up or down over the title to raise or lower MPD volume by
+  five percentage points per step.
 - Drag the music volume slider from 0 to 100%, scroll over it, or use its
   arrow keys. Click the speaker to mute and restore the last audible level.
   If the panel starts muted, unmuting defaults to 25%.

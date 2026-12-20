@@ -210,7 +210,8 @@ def display(mpd, bar):
             if ".NSFW" in Path(song["file"]).parts:
                 label = "Private track"
         icon = {"play": "", "pause": "", "stop": ""}[state]
-        emit(text=f"{icon} {label}", tooltip=f"{label}\nLeft: library · Middle: play/pause · Right: controls")
+        emit(text=f"{icon} {label}",
+             tooltip=f"{label}\nLeft: library · Middle: play/pause · Right: controls · Scroll: volume")
     else:
         emit_panel_state(status, song)
     return status, song

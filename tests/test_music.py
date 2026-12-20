@@ -87,6 +87,15 @@ audio_output {{
             self.assertIn("repeat: " + flags[0], status)
             self.assertIn("single: " + flags[1], status)
 
+    def test_waybar_scroll_volume(self):
+        for start, direction, expected in [(40, "up", 45), (40, "down", 35),
+                                           (98, "up", 100), (2, "down", 0)]:
+            with self.subTest(start=start, direction=direction):
+                self.mpc("volume", str(start))
+                command = self.module[f"on-scroll-{direction}"]
+                subprocess.run(["sh", "-c", command], env=self.env, check=True, timeout=4)
+                self.assertEqual(self.mpc("status", "%volume%").strip(), f"{expected}%")
+
     def panel(self, state="stop"):
         panel = subprocess.Popen(["python3", SCRIPT, "panel"], env=self.env, stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE)
