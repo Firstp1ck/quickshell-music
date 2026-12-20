@@ -7,6 +7,8 @@ Playback continues when Pyprland hides the window.
 
 - Left-click the Waybar title to show or hide the Pyprland scratchpad.
   Middle-click toggles playback. Right-click opens the controls.
+- Press Ctrl+D to scroll down one page or Ctrl+U to scroll up one page
+  in Library, Queue or Playlists. Both work while typing a search.
 - Search the library with Ctrl+F. Click a track to queue it and play it
   immediately, or use + to queue it without interrupting playback.
 - Click the star beside a song to favorite it. **Favorites** filters the
@@ -103,5 +105,5 @@ Hyprland with Lua configuration, and JetBrainsMono Nerd Font.
 Run `python3 -m unittest discover -s tests -v` from the repository root.
 The tests start a temporary MPD with silent output and generated tracks.
 
-To check wheel scrolling in all three tabs without opening a desktop window,
-run `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input tests/tst_scroll.qml`.
+To check keyboard and wheel scrolling in all three tabs with Qt 6 on Arch,
+run `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunner -input tests/tst_scroll.qml`.

@@ -117,6 +117,8 @@ Rectangle {
         repeat: true
         onTriggered: root.elapsed = Math.min(root.duration, root.elapsed + 1)
     }
+    Shortcut { sequence: "Ctrl+D"; onActivated: view.scrollBy(view.height, true) }
+    Shortcut { sequence: "Ctrl+U"; onActivated: view.scrollBy(-view.height, true) }
     Shortcut { sequence: "Escape"; onActivated: root.dismiss() }
     Shortcut { sequence: "Ctrl+F"; onActivated: { root.page = 0; search.forceActiveFocus() } }
 
@@ -157,6 +159,12 @@ Rectangle {
     }
     component Entry: TextField {
         id: field
+        // TextField handles Ctrl+U as clear-line before window shortcuts.
+        Keys.onPressed: event => {
+            if (event.modifiers !== Qt.ControlModifier || (event.key !== Qt.Key_D && event.key !== Qt.Key_U)) return
+            event.accepted = true
+            view.scrollBy(event.key === Qt.Key_D ? view.height : -view.height, true)
+        }
         Layout.fillWidth: true
         implicitHeight: 34
         leftPadding: 10
@@ -371,6 +379,17 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             model: root.page === 0 ? root.results : root.page === 1 ? root.queue : root.playlistRows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            function scrollBy(distance, keyboard) {
+                cancelFlick()
+                const end = originY + Math.max(0, contentHeight - height)
+                const top = Math.max(originY, Math.min(end, contentY + distance))
+                if (keyboard && activeFocus && count) {
+                    const first = Math.round((top - originY) / rowHeight)
+                    const next = currentIndex + Math.sign(distance) * visibleRows
+                    currentIndex = Math.max(first, Math.min(count - 1, first + visibleRows - 1, next))
+                }
+                contentY = top
+            }
             WheelHandler {
                 target: null
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -379,9 +398,7 @@ Rectangle {
                     // from compositor scaling and high-resolution wheels.
                     const distance = event.pixelDelta.y ? event.pixelDelta.y * 1.75
                         : event.angleDelta.y / 120 * view.rowsPerStep * view.rowHeight
-                    const end = view.originY + Math.max(0, view.contentHeight - view.height)
-                    view.cancelFlick()
-                    view.contentY = Math.max(view.originY, Math.min(end, view.contentY - distance))
+                    view.scrollBy(-distance, false)
                 }
             }
             Keys.onReturnPressed: if (currentIndex >= 0) root.activate(model[currentIndex], currentIndex)
