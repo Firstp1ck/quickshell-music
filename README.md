@@ -1,136 +1,163 @@
 # Quickshell Music
 
-A searchable MPD player for Hyprland. Open it from Waybar or with `pypr toggle music`.
-Playback continues when Pyprland hides the window.
+<img src="quickshell/music/icon.svg" alt="Quickshell Music icon" width="72" />
+
+Search your local MPD library, control music volume, browse playlists and return
+to recently played tracks from a floating player. Open it on its own or add it
+to a Hyprland desktop through Waybar and Pyprland.
+
+Installation is manual. The supplied desktop integrations target Hyprland with
+Lua configuration; other desktops have not been verified.
+
+**[Quick start](#quick-start)** · [Controls](#controls) · [Advanced setup](TECHNICAL.md) · [Development](DEVELOPMENT.md)
+
+## Quick start
+
+### Install and open the standalone player
+
+You need Quickshell, Qt Quick Controls, Python 3, a running local MPD and
+JetBrainsMono Nerd Font. Waybar and Pyprland are optional for this launch path.
+Install those prerequisites through your normal system setup first.
+
+1. Check that MPD has indexed your music. If mpc is available, run `mpc stats`.
+   The player expects MPD at 127.0.0.1 on port 6600 and a music directory of
+   `~/Musik`. If yours differs, set `MPD_MUSIC_DIR` to the same absolute path
+   used by MPD, and `MPD_PORT` for a different local port, before launching.
+   See [MPD configuration](TECHNICAL.md#mpd-and-volume) for launch environments
+   and connection limits.
+2. From this repository's root, copy the player into place:
+
+   ```sh
+   mkdir -p "$HOME/.config/quickshell"
+   cp -Rn quickshell/music "$HOME/.config/quickshell/"
+   ```
+
+   This leaves existing files untouched. If the player is already installed,
+   use the [update instructions](TECHNICAL.md#updates-and-removal) instead.
+3. Open the player:
+
+   ```sh
+   "$HOME/.config/quickshell/music/launch-window.sh"
+   ```
+
+   You should see the **Library**, **Queue**, **Playlists** and **Last played**
+   tabs. The library lists the tracks indexed by MPD.
+
+To open **Music** from your application launcher too, install its menu entry
+and icon. These commands also preserve existing files:
+
+```sh
+mkdir -p "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/scalable/apps"
+cp -n desktop/quickshell-music.desktop "$HOME/.local/share/applications/"
+cp -n quickshell/music/icon.svg "$HOME/.local/share/icons/hicolor/scalable/apps/quickshell-music.svg"
+```
+
+### Open from Waybar instead
+
+Follow the [Waybar and scratchpad setup](TECHNICAL.md#waybar-and-the-scratchpad)
+to merge the supplied samples into your desktop configuration. Left-click the
+Waybar music title to show or hide the player. This path needs Waybar, mpc and
+Pyprland in addition to the player prerequisites.
+
+The optional [volume overlay](TECHNICAL.md#volume-overlay) shows the percentage
+on the focused screen for three seconds after an MPD volume change, even while
+the player is hidden.
+
+### Play your first track
+
+1. Press Ctrl+F and search for a title, artist, album or folder.
+2. Click a track to add it to the queue and play immediately. Use **+** instead
+   to add it without interrupting playback.
+3. Open **Queue** to see the current song followed by upcoming tracks.
+4. Click a song's star, then use **Favorites** in Library to find it again.
+
+Clear the search to see the full library. Escape closes the standalone player
+or hides the Pyprland scratchpad. MPD keeps playing. Favorites and history stay
+saved for the next session.
+
+## Main Window
+
+![Music library with search, favorites, playback controls and MPD volume](docs/images/main-window.png)
+
+The screenshots render the real player with fictional demo records. They show
+no personal music collection.
 
 ## Controls
 
-- Left-click the Waybar title to show or hide the Pyprland scratchpad.
-  Middle-click toggles playback. Right-click opens the controls.
-  Scroll up or down over the title to raise or lower MPD volume by
-  five percentage points per step.
-- When MPD volume changes, the percentage appears in the center of the
-  focused screen and fades away three seconds after the last change. It works
-  with the player hidden and lets clicks pass through.
-- Drag the music volume slider from 0 to 100%, scroll over it, or use its
-  arrow keys. Click the speaker to mute and restore the last audible level.
-  If the panel starts muted, unmuting defaults to 25%.
-- Press Ctrl+D to scroll down one page or Ctrl+U to scroll up one page
-  in Library, Queue or Playlists. Both work while typing a search.
-- Search the library with Ctrl+F. Click a track to queue it and play it
-  immediately, or use + to queue it without interrupting playback.
-- Click the star beside a song to favorite it. **Favorites** filters the
-  library and works together with search. Sort by **Newest** (date added
-  to MPD), **Most played**, **Last played**, **Title A–Z**, or **Folder**.
-  Sorting leaves the queue and saved playlists in their original order.
-- In Queue, the currently playing track sits at the top followed by upcoming
-  tracks (hiding already-played songs). Click a track to play it or use − to
-  remove it. To create a playlist, enter a new name and select **Save queue**.
-- In Playlists, click a name to expand or collapse its numbered tracks.
-  Browsing leaves playback alone. Click a song to start there, or **Play**
-  to start at the beginning. The shuffle icon to the left of each playlist
-  starts with a random song and shuffles the remaining tracks.
-- In **Last played**, browse the last 100 played tracks in reverse
-  chronological order. Consecutive plays of the same song collapse into
-  one entry, while earlier repeats separated by other songs stay listed.
-  Click a track to play it or use + to queue it.
-- Starting a playlist replaces the queue and turns off repeat-one. Choosing
-  a track or **Play** restores saved order. The saved playlist stays intact.
-  Save any queue you want to keep first. Escape hides the window.
+- Drag the volume slider, scroll over it or use its arrow keys. Click the
+  speaker to mute and restore the last audible level. Starting muted uses 25%
+  as the initial restore level. An unavailable MPD mixer shows **N/A**.
+- Press Ctrl+D or Ctrl+U to move down or up a page, including while typing in
+  search. Ctrl+F returns to Library and focuses search.
+- Filter by **Favorites** and sort the library by **Newest**, **Most played**,
+  **Last played**, **Title A–Z** or **Folder**. Queue and saved playlist order
+  stay unchanged.
+- In Waybar, middle-click to toggle playback, right-click for controls, and
+  scroll over the title to change volume by five percentage points per step.
 
-Playlists are UTF-8 M3U8 files in `~/Musik/Playlists`, with paths relative
-to that directory. Saving never overwrites an existing name. Only local
-library entries can be saved. The refresh button asks MPD to rescan the
-music directory. A missing track prevents a playlist from loading.
+## Queue, playlists and history
 
-The bar hides titles under a `.NSFW` path component. This only changes
-the label and tooltip. MPD clients still have access to the indexed metadata.
+### See what plays next
+
+![Queue starting with the current song and listing upcoming tracks](docs/images/queue.png)
+
+Queue normally hides already-played tracks. Repeat-all wraps them back into the
+upcoming list. In shuffle mode, MPD's next track follows the current song;
+the remaining rows are not a complete prediction of shuffle order.
+Use **−** to remove a track. Enter a new name and choose **Save queue** to save
+local tracks as a playlist. Existing playlist names are never overwritten.
+
+### Browse before playing
+
+![Expanded Daybreak playlist with numbered songs and a separate shuffle button](docs/images/playlists.png)
+
+Click a playlist name to expand its tracks without changing playback. Click a
+track to start there, **Play** to start at the beginning, or the playlist's
+shuffle button for a random first song and shuffled playback afterward.
+
+**Starting a playlist replaces the queue and turns off repeat-one.** Save any
+queue you want to keep first. Saved playlists stay intact; a missing track
+prevents a playlist from loading.
+
+### Return to recent music
+
+![Last played showing recent tracks with favorites and repeated songs](docs/images/history.png)
+
+**Last played** keeps the latest 100 entries. Consecutive repeats collapse into
+one entry, while repeats separated by other songs remain. Click a track to play
+it or **+** to queue it.
+
+A song earns a play after ten seconds of listening. Pauses preserve listening
+time and seeks do not credit skipped audio. Keep a player or Waybar music
+instance running to track listening; the overlay alone does not count plays.
+Renaming a song's MPD path starts a fresh record. Audio tags are left untouched.
+See [storage and history limits](TECHNICAL.md#configuration-and-storage).
 
 ## Listening history and discovery
 
-A song earns one play after ten seconds of playback. Pauses preserve the
-time already heard. Skipping ahead adds no listening time. A repeat can
-earn another play. When another MPD client seeks to zero right as the
-same song loops, the playback events can look identical. The player uses
-timing to infer a repeat in that case.
-
-One monitor tracks playback even with several bars
-and the panel open. Leave at least one instance running. History starts
-when tracking starts and is keyed by the song's MPD path, so renaming
-a track gives it a fresh record. Counts and stars live in
-`$XDG_STATE_HOME/quickshell-music/library.sqlite3` (normally under
-`~/.local/state`). The player leaves audio tags untouched.
-
-The monitor checks the music tree every few seconds, including linked
-folders. Enable external symlinks in MPD to include linked collections.
-MPD still decides which formats and folders to index.
+The player checks the music tree every few seconds and asks MPD to refresh when
+folders change. MPD decides which files are indexed. Use the refresh button to
+request a scan; see [linked-folder setup](TECHNICAL.md#configuration-and-storage)
+if your collection uses symlinks.
 
 ### Optional Downloads import
 
-To **move** new audio files from the top level of `~/Downloads` into
-the music root's `Downloads` folder, run this once from the repository.
+The importer is off until enabled. It **moves newly completed audio files out
+of `~/Downloads`** into the music root's `Downloads` folder. There is no copy
+left in the inbox. Existing files at activation are excluded, including after
+renaming. Imported titles are visible to MPD clients.
 
-```sh
-python3 quickshell/music/music.py enable-downloads
-```
+Read the [requirements, exclusions and disable instructions](TECHNICAL.md#optional-downloads-import)
+before opting in. Normal playback does not require this feature.
 
-The importer needs GNU mv with `--update=none-fail`, fuser and ffprobe.
-It records existing audio files at activation and waits for newly arrived
-files to stay unchanged across two scans, close and pass the audio probe.
-It skips hidden files, symlinks, subfolders and common partial downloads.
-Name collisions get numbered suffixes. Successful imports leave no copy
-or link in the inbox. As with any file in the music root, MPD clients can
-read imported titles. To disable future moves, remove
-`${XDG_CONFIG_HOME:-~/.config}/quickshell-music/move-downloads`.
+The Waybar label hides titles under a `.NSFW` path component. This only changes
+the bar label and tooltip; the player and other MPD clients can still see them.
 
-## Setup
+## Setup and help
 
-Use Quickshell, Qt Quick Controls, Python 3, MPD, mpc, Waybar, Pyprland,
-Hyprland with Lua configuration, and JetBrainsMono Nerd Font.
+See the [user reference](TECHNICAL.md) for full desktop setup, volume mixers,
+storage, updates, removal and troubleshooting. The [development guide](DEVELOPMENT.md)
+contains contributor instructions and the work proposed for wider distribution.
 
-For responsive, independent music volume on PipeWire, use MPD's native
-`pipewire` output (`type "pipewire"`), which adjusts MPD's own stream
-volume without waiting for an ALSA buffer to drain. On ALSA-only setups,
-set `mixer_type "software"` inside the active `audio_output` block.
-The slider controls MPD's mixer across all clients. A hardware mixer may
-also affect other apps. When no mixer is available, the slider is disabled.
-Enable MPD's state file to retain the volume across restarts.
-
-1. Start MPD locally and check the indexed library with `mpc stats`.
-   The player connects to 127.0.0.1 on port 6600. If your music directory
-   differs from `~/Musik`, set `MPD_MUSIC_DIR` to the absolute directory
-   used by MPD in the environment that starts Pyprland. For another local
-   port, set `MPD_PORT` for both Waybar and Pyprland.
-2. From the repository root, install the player and its menu. The commands
-   below leave existing files in place.
-
-   ```sh
-   mkdir -p ~/.config/quickshell ~/.config/waybar
-   cp -Rn quickshell/music ~/.config/quickshell/
-   cp -n waybar/music_menu.xml waybar/music.css ~/.config/waybar/
-   ```
-
-3. Add [the window rules and volume overlay startup](hypr/music.lua) to your Hyprland Lua
-   configuration. Enable the scratchpads plugin in Pyprland and add the
-   music section from [the sample config](pypr/config.toml).
-   To also open the player as a normal floating window from your app
-   launcher, copy [the desktop entry](desktop/quickshell-music.desktop)
-   to `~/.local/share/applications/` and `quickshell/music/icon.svg` to
-   `~/.local/share/icons/hicolor/scalable/apps/quickshell-music.svg`.
-4. Add the [Waybar module](waybar/config.jsonc) to your config, preserving
-   any existing center modules. Import `music.css` at the top of your
-   Waybar stylesheet with `@import "music.css";`. The context menu uses
-   your existing GTK menu styles.
-5. Reload Hyprland, Pyprland and Waybar. For the current session, run
-   `qs -d -n -p "$HOME/.config/quickshell/music/volume.qml"` once. Hyprland
-   starts the overlay at subsequent logins. Click the music module to open
-   the window. The player runs independently of your default Quickshell
-   configuration.
-
-## Tests
-
-Run `python3 -m unittest discover -s tests -v` from the repository root.
-The tests start a temporary MPD with silent output and generated tracks.
-
-To check scrolling and volume controls with Qt 6 on Arch,
-run `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunner -input tests`.
+[Report a bug](https://github.com/Firstp1ck/quickshell-music/issues) with your
+launch method, relevant versions and the steps that reproduce it.
