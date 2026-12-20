@@ -361,12 +361,29 @@ Rectangle {
         }
         ListView {
             id: view
+            objectName: "tracks"
+            readonly property int visibleRows: Math.max(1, Math.floor(height / 40))
+            readonly property real rowHeight: height / visibleRows
+            readonly property int rowsPerStep: Math.min(4, Math.max(1, visibleRows - 1))
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: root.page === 0 ? root.results : root.page === 1 ? root.queue : root.playlistRows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            WheelHandler {
+                target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    // A standard wheel step is 120 units. Keep fractional input
+                    // from compositor scaling and high-resolution wheels.
+                    const distance = event.pixelDelta.y ? event.pixelDelta.y * 1.75
+                        : event.angleDelta.y / 120 * view.rowsPerStep * view.rowHeight
+                    const end = view.originY + Math.max(0, view.contentHeight - view.height)
+                    view.cancelFlick()
+                    view.contentY = Math.max(view.originY, Math.min(end, view.contentY - distance))
+                }
+            }
             Keys.onReturnPressed: if (currentIndex >= 0) root.activate(model[currentIndex], currentIndex)
             delegate: Rectangle {
                 id: row
@@ -377,7 +394,7 @@ Rectangle {
                 readonly property bool active: root.page === 1 ? modelData.id === root.song.id
                     : entry && modelData.file === root.song.file
                 width: view.width - 12
-                height: view.height / Math.max(1, Math.floor(view.height / 40))
+                height: view.rowHeight
                 radius: root.unit
                 color: click.hovered ? root.hover : active || (header && modelData.open) ? root.selection : "transparent"
                 border.color: view.activeFocus && ListView.isCurrentItem ? root.primary : "transparent"

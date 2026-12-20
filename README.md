@@ -102,3 +102,6 @@ Hyprland with Lua configuration, and JetBrainsMono Nerd Font.
 
 Run `python3 -m unittest discover -s tests -v` from the repository root.
 The tests start a temporary MPD with silent output and generated tracks.
+
+To check wheel scrolling in all three tabs without opening a desktop window,
+run `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input tests/tst_scroll.qml`.
