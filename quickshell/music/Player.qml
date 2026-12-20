@@ -69,6 +69,10 @@ Rectangle {
             if (!playing) tick.stop()
         }
     }
+    function playCount(file) {
+        const plays = history[file]?.plays ?? 0
+        return plays + (plays === 1 ? " play" : " plays")
+    }
     function clock(seconds) {
         return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0")
     }
@@ -122,26 +126,6 @@ Rectangle {
             border.color: control.visualFocus ? root.primary : "transparent"
         }
     }
-    component TrackStats: RowLayout {
-        id: stats
-        required property string file
-        readonly property int plays: root.history[file]?.plays ?? 0
-        visible: !!file
-        spacing: root.unit
-        LabelText {
-            color: root.muted
-            font.pixelSize: 12
-            text: stats.plays + (stats.plays === 1 ? " play" : " plays")
-        }
-        ActionButton {
-            selected: !!root.history[stats.file]?.favorite
-            enabled: root.online
-            text: selected ? "" : ""
-            hint: selected ? "Remove from favorites" : "Add to favorites"
-            symbol: true
-            onClicked: root.command("favorite", stats.file)
-        }
-    }
     component Entry: TextField {
         id: field
         Layout.fillWidth: true
@@ -173,7 +157,21 @@ Rectangle {
                 font.pixelSize: 17
                 text: !root.online ? "Connecting to MPD…" : root.song.title ?? "Music"
             }
-            TrackStats { file: root.song.file ?? "" }
+            LabelText {
+                visible: !!root.song.file
+                color: root.muted
+                font.pixelSize: 12
+                text: root.playCount(root.song.file)
+            }
+            ActionButton {
+                visible: !!root.song.file
+                selected: !!root.history[root.song.file]?.favorite
+                enabled: root.online
+                text: selected ? "" : ""
+                hint: selected ? "Remove from favorites" : "Add to favorites"
+                symbol: true
+                onClicked: root.command("favorite", root.song.file)
+            }
             ActionButton { text: ""; symbol: true; hint: "Hide player (Esc)"; onClicked: root.dismiss() }
         }
         LabelText {
@@ -380,7 +378,21 @@ Rectangle {
                             }
                         }
                     }
-                    TrackStats { file: row.modelData.file ?? "" }
+                    LabelText {
+                        visible: !!row.modelData.file
+                        color: root.muted
+                        font.pixelSize: 12
+                        text: root.playCount(row.modelData.file)
+                    }
+                    ActionButton {
+                        visible: !!row.modelData.file
+                        selected: !!root.history[row.modelData.file]?.favorite
+                        enabled: root.online
+                        text: selected ? "" : ""
+                        hint: selected ? "Remove from favorites" : "Add to favorites"
+                        symbol: true
+                        onClicked: root.command("favorite", row.modelData.file)
+                    }
                     LabelText {
                         visible: root.page !== 2
                         color: root.muted
