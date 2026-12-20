@@ -17,22 +17,101 @@ Rectangle {
     readonly property int unit: 6
     readonly property int body: 14
     property var library: []
+    property var history: ({})
+    property var recent: []
+    property bool favoritesOnly: false
+    property int sortIndex: 0
     property var queue: []
     property var lists: []
+    property var expanded: []
+    readonly property var playlistRows: {
+        if (page !== 2) return []
+        const byFile = new Map()
+        if (expanded.length) {
+            for (const song of library) byFile.set(song.file, song)
+        }
+        const rows = []
+        for (const list of lists) {
+            const open = expanded.includes(list.name)
+            rows.push({header: true, name: list.name, title: list.name, count: list.files.length,
+                       error: list.error, open: open})
+            if (!open) continue
+            list.files.forEach((file, position) => {
+                const track = byFile.get(file)
+                rows.push({name: list.name, position: position, file: file, missing: !track,
+                           title: track?.title ?? file.split("/").pop(), artist: track?.artist,
+                           album: track?.album, duration: track?.duration})
+            })
+        }
+        return rows
+    }
+    readonly property var recentRows: {
+        if (page !== 3) return []
+        const byFile = new Map()
+        for (const song of library) byFile.set(song.file, song)
+        return recent.map((entry, position) => {
+            const track = byFile.get(entry.file)
+            return {
+                id: entry.id,
+                position: position,
+                file: entry.file,
+                played_at: entry.played_at,
+                missing: !track,
+                title: track?.title ?? entry.file.split("/").pop(),
+                artist: track?.artist,
+                album: track?.album,
+                duration: track?.duration
+            }
+        })
+    }
     property var stateInfo: ({state: "offline"})
     property string message: ""
+    property string dismissHint: "Hide player (Esc)"
     property int page: 0
     property real elapsed: 0
+    property int lastAudible: 25
+    property int pendingVolume: -1
+    property bool volumeDirty: false
+    property double lastVolumeSent: 0
+    property real wheelCarry: 0
+    readonly property bool hasVolume: online && (stateInfo.volume ?? -1) >= 0
+    readonly property bool compact: width < 630
     readonly property bool online: stateInfo.state !== "offline"
     readonly property bool playing: stateInfo.state === "play"
     readonly property var song: stateInfo.current ?? ({})
+    readonly property var upcomingQueue: {
+        if (!queue.length || stateInfo.state === "stop" || !song.id) return queue
+        const index = queue.findIndex(t => t.id === song.id)
+        if (index < 0) return queue
+        if (stateInfo.shuffle) {
+            const current = queue[index]
+            const nextId = stateInfo.next_id ?? ""
+            const nextTrack = nextId && nextId !== current.id ? queue.find(t => t.id === nextId) : null
+            const rest = queue.filter(t => t.id !== current.id && (!nextTrack || t.id !== nextTrack.id))
+            return nextTrack ? [current, nextTrack].concat(rest) : [current].concat(rest)
+        }
+        const tail = queue.slice(index)
+        return stateInfo.mode === "repeat" ? tail.concat(queue.slice(0, index)) : tail
+    }
     readonly property real duration: stateInfo.duration ?? 0
     readonly property var results: {
         const needle = search.text.trim().toLocaleLowerCase()
-        if (!needle) return library
-        return library.filter(t => [t.title, t.artist, t.album, t.file].join(" ").toLocaleLowerCase().includes(needle))
+        const rows = library.filter(t => (!favoritesOnly || history[t.file]?.favorite) &&
+            (!needle || [t.title, t.artist, t.album, t.file].join(" ").toLocaleLowerCase().includes(needle)))
+        const order = sortIndex
+        if (order === 4) return rows
+        const stats = order === 1 || order === 2 ? history : null
+        return rows.sort((a, b) => {
+            if (order === 0)
+                return (b.added || b["last-modified"] || "").localeCompare(a.added || a["last-modified"] || "")
+            if (order === 1)
+                return (stats[b.file]?.plays ?? 0) - (stats[a.file]?.plays ?? 0)
+            if (order === 2)
+                return (stats[b.file]?.last ?? 0) - (stats[a.file]?.last ?? 0)
+            return a.title.localeCompare(b.title)
+        })
     }
-    signal command(string action, string arg)
+    signal command(string action, var arg)
     signal dismiss()
     color: surface
     radius: 10
@@ -40,6 +119,8 @@ Rectangle {
 
     function receive(data) {
         if (data.library !== undefined) library = data.library
+        if (data.history !== undefined) history = data.history
+        if (data.recent !== undefined) recent = data.recent
         if (data.queue !== undefined) queue = data.queue
         if (data.lists !== undefined) lists = data.lists
         if (data.message !== undefined) {
@@ -48,19 +129,82 @@ Rectangle {
         }
         if (data.state !== undefined) {
             stateInfo = data
+            if (data.volume > 0 && pendingVolume < 0) lastAudible = data.volume
+            if (hasVolume) {
+                if (data.volume === pendingVolume) {
+                    pendingVolume = -1
+                    volumeConfirm.stop()
+                }
+                if (!volume.pressed && !volumeDirty && pendingVolume < 0)
+                    volume.value = data.volume
+            }
             elapsed = data.elapsed
             tick.restart()
             if (!playing) tick.stop()
         }
     }
+    function playCount(file) {
+        const plays = history[file]?.plays ?? 0
+        return plays + (plays === 1 ? " play" : " plays")
+    }
     function clock(seconds) {
         return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0")
     }
-    function activate(item) {
-        if (!online) return
-        if (page === 0) command("start", item.file)
+    function activate(item, index) {
+        if (!online || item.missing) return
+        if (page === 0 || page === 3) command("start", item.file)
         else if (page === 1) command("playid", item.id)
-        else command("load", item)
+        else if (item.header) {
+            if (!item.count) return
+            expanded = item.open ? expanded.filter(name => name !== item.name) : expanded.concat([item.name])
+            view.currentIndex = index
+            view.positionViewAtIndex(index, ListView.Beginning)
+        } else {
+            command("load_at", {name: item.name, index: item.position, file: item.file})
+        }
+    }
+    function flushVolume() {
+        volumeDirty = false
+        volumeCooldown.stop()
+        if (!hasVolume) return
+        const level = Math.max(0, Math.min(100, Math.round(volume.value)))
+        if (level > 0) lastAudible = level
+        if (pendingVolume === level) return
+        pendingVolume = level
+        lastVolumeSent = Date.now()
+        volumeConfirm.restart()
+        command("volume", level)
+    }
+    function queueVolume(immediate) {
+        if (!hasVolume) return
+        const level = Math.max(0, Math.min(100, Math.round(volume.value)))
+        if (level > 0) lastAudible = level
+        if (immediate || Date.now() - lastVolumeSent >= 25) flushVolume()
+        else {
+            volumeDirty = true
+            if (!volumeCooldown.running) volumeCooldown.start()
+        }
+    }
+    function adjustVolume(level, immediate) {
+        if (!hasVolume) return
+        const target = Math.max(0, Math.min(100, Math.round(level)))
+        if (target === Math.round(volume.value) && pendingVolume < 0) return
+        volume.value = target
+        queueVolume(immediate)
+    }
+    Timer {
+        id: volumeCooldown
+        interval: 25
+        onTriggered: if (root.volumeDirty) root.flushVolume()
+    }
+    Timer {
+        id: volumeConfirm
+        interval: 400
+        onTriggered: {
+            root.pendingVolume = -1
+            if (root.hasVolume && !volume.pressed && !root.volumeDirty)
+                volume.value = root.stateInfo.volume
+        }
     }
     Timer {
         id: tick
@@ -68,6 +212,8 @@ Rectangle {
         repeat: true
         onTriggered: root.elapsed = Math.min(root.duration, root.elapsed + 1)
     }
+    Shortcut { sequence: "Ctrl+D"; onActivated: view.scrollBy(view.height, true) }
+    Shortcut { sequence: "Ctrl+U"; onActivated: view.scrollBy(-view.height, true) }
     Shortcut { sequence: "Escape"; onActivated: root.dismiss() }
     Shortcut { sequence: "Ctrl+F"; onActivated: { root.page = 0; search.forceActiveFocus() } }
 
@@ -108,6 +254,12 @@ Rectangle {
     }
     component Entry: TextField {
         id: field
+        // TextField handles Ctrl+U as clear-line before window shortcuts.
+        Keys.onPressed: event => {
+            if (event.modifiers !== Qt.ControlModifier || (event.key !== Qt.Key_D && event.key !== Qt.Key_U)) return
+            event.accepted = true
+            view.scrollBy(event.key === Qt.Key_D ? view.height : -view.height, true)
+        }
         Layout.fillWidth: true
         implicitHeight: 34
         leftPadding: 10
@@ -130,6 +282,16 @@ Rectangle {
         spacing: root.unit
         RowLayout {
             spacing: root.unit
+            Image {
+                objectName: "appIcon"
+                source: Qt.resolvedUrl("icon.svg")
+                sourceSize: Qt.size(26, 26)
+                Layout.preferredWidth: 26
+                Layout.preferredHeight: 26
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+            }
             LabelText {
                 Layout.fillWidth: true
                 color: root.primary
@@ -137,7 +299,22 @@ Rectangle {
                 font.pixelSize: 17
                 text: !root.online ? "Connecting to MPD…" : root.song.title ?? "Music"
             }
-            ActionButton { text: ""; symbol: true; hint: "Hide player (Esc)"; onClicked: root.dismiss() }
+            LabelText {
+                visible: !!root.song.file
+                color: root.muted
+                font.pixelSize: 12
+                text: root.playCount(root.song.file)
+            }
+            ActionButton {
+                visible: !!root.song.file
+                selected: !!root.history[root.song.file]?.favorite
+                enabled: root.online
+                text: selected ? "" : ""
+                hint: selected ? "Remove from favorites" : "Add to favorites"
+                symbol: true
+                onClicked: root.command("favorite", root.song.file)
+            }
+            ActionButton { text: ""; symbol: true; hint: root.dismissHint; onClicked: root.dismiss() }
         }
         LabelText {
             Layout.fillWidth: true
@@ -190,10 +367,97 @@ Rectangle {
             ActionButton { text: ""; symbol: true; hint: "Next"; onClicked: root.command("next", "") }
             ActionButton { text: ""; symbol: true; hint: "Stop"; onClicked: root.command("stop", "") }
             Item { Layout.fillWidth: true }
-            ActionButton { text: "  Shuffle"; selected: !!root.stateInfo.shuffle; onClicked: root.command("random", "") }
+            RowLayout {
+                objectName: "volumeControl"
+                spacing: 2
+                WheelHandler {
+                    target: null
+                    enabled: root.hasVolume
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: event => {
+                        // Hyprland scroll_factor 0.5 halves mouse wheel deltas (60 per notch),
+                        // so dividing by 12 gives a 5% step per physical notch while keeping
+                        // smooth accumulation for high-resolution wheels and touchpads.
+                        const raw = event.pixelDelta.y ? event.pixelDelta.y / 12 : event.angleDelta.y / 12
+                        root.wheelCarry += raw
+                        const step = Math.trunc(root.wheelCarry)
+                        if (!step) return
+                        root.wheelCarry -= step
+                        const current = Math.round(volume.value)
+                        const target = Math.max(0, Math.min(100, current + step))
+                        if (target === current) {
+                            root.wheelCarry = 0
+                            return
+                        }
+                        root.adjustVolume(target, false)
+                    }
+                }
+                ActionButton {
+                    objectName: "mute"
+                    symbol: true
+                    text: volume.value === 0 ? "󰖁" : volume.value < 50 ? "" : ""
+                    selected: root.hasVolume && volume.value === 0
+                    enabled: root.hasVolume
+                    hint: !root.hasVolume ? "MPD volume unavailable" : selected ? "Unmute music" : "Mute music"
+                    onClicked: root.adjustVolume(selected ? root.lastAudible : 0, true)
+                }
+                Slider {
+                    id: volume
+                    objectName: "volume"
+                    Accessible.name: "Music volume"
+                    enabled: root.hasVolume
+                    Layout.minimumWidth: 55
+                    Layout.preferredWidth: root.compact ? 92 : 128
+                    implicitHeight: 28
+                    to: 100
+                    stepSize: 1
+                    wheelEnabled: false
+                    onMoved: root.queueVolume(false)
+                    onPressedChanged: if (!pressed && root.volumeDirty) root.flushVolume()
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    background: Rectangle {
+                        x: volume.leftPadding
+                        y: (volume.height - height) / 2
+                        width: volume.availableWidth
+                        height: 5
+                        radius: 2.5
+                        color: root.line
+                        Rectangle {
+                            width: volume.visualPosition * parent.width
+                            height: parent.height
+                            radius: 2.5
+                            color: root.hasVolume ? root.primary : "transparent"
+                        }
+                    }
+                    handle: Rectangle {
+                        x: volume.leftPadding + volume.visualPosition * (volume.availableWidth - width)
+                        y: (volume.height - height) / 2
+                        width: volume.hovered || volume.pressed ? 14 : 12
+                        height: width
+                        radius: width / 2
+                        visible: root.hasVolume
+                        color: volume.visualFocus || volume.pressed || volume.hovered ? root.ink : root.primary
+                    }
+                }
+                LabelText {
+                    Layout.preferredWidth: 34
+                    font.pixelSize: 12
+                    color: root.hasVolume ? root.ink : root.muted
+                    horizontalAlignment: Text.AlignRight
+                    text: root.hasVolume ? Math.round(volume.value) + "%" : "N/A"
+                }
+            }
+            Item { Layout.fillWidth: true }
+            ActionButton {
+                text: root.compact ? "" : "  Shuffle"
+                hint: "Shuffle"
+                selected: !!root.stateInfo.shuffle
+                onClicked: root.command("random", "")
+            }
             ActionButton {
                 readonly property string mode: root.stateInfo.mode ?? "off"
-                text: "  " + ({off: "Repeat off", repeat: "Repeat all", one: "Repeat one"})[mode]
+                hint: ({off: "Repeat off", repeat: "Repeat all", one: "Repeat one"})[mode]
+                text: root.compact ? (mode === "one" ? " 1" : "") : "  " + hint
                 selected: mode !== "off"
                 onClicked: root.command(({off: "repeat", repeat: "one", one: "off"})[mode], "")
             }
@@ -202,11 +466,14 @@ Rectangle {
         RowLayout {
             spacing: root.unit
             Repeater {
-                model: ["Library", "Queue", "Playlists"]
+                model: ["Library", "Queue", "Playlists", "Last played"]
                 ActionButton {
                     required property string modelData
                     required property int index
-                    text: modelData + " " + [root.library.length, root.queue.length, root.lists.length][index]
+                    readonly property int count: [root.library.length, root.upcomingQueue.length, root.lists.length, root.recent.length][index]
+                    objectName: "tab-" + modelData.toLowerCase().replace(" ", "-")
+                    text: root.width >= 540 ? modelData + " " + count : modelData
+                    hint: modelData + " (" + count + ")"
                     selected: root.page === index
                     onClicked: { root.page = index; root.message = "" }
                 }
@@ -230,7 +497,48 @@ Rectangle {
                 onAccepted: if (root.results.length) root.activate(root.results[0])
                 KeyNavigation.down: view
             }
-            ActionButton { visible: search.text.length > 0; text: "Clear"; onClicked: search.clear() }
+            ActionButton { visible: search.text.length > 0; text: ""; hint: "Clear search"; onClicked: search.clear() }
+            ActionButton {
+                text: root.width >= 560 ? "  Favorites" : ""
+                hint: selected ? "Show all tracks" : "Show favorites only"
+                selected: root.favoritesOnly
+                onClicked: root.favoritesOnly = !root.favoritesOnly
+            }
+            ComboBox {
+                id: sort
+                model: ["Newest", "Most played", "Last played", "Title A–Z", "Folder"]
+                currentIndex: root.sortIndex
+                onActivated: index => root.sortIndex = index
+                implicitWidth: 138
+                implicitHeight: 34
+                font.family: root.face
+                font.pixelSize: 13
+                Accessible.name: "Sort library"
+                palette.window: root.surface
+                palette.base: root.surface
+                palette.text: root.ink
+                palette.buttonText: root.ink
+                palette.highlight: root.hover
+                palette.highlightedText: root.primary
+                contentItem: LabelText {
+                    leftPadding: 10
+                    font: sort.font
+                    text: sort.displayText
+                    color: root.primary
+                }
+                indicator: LabelText {
+                    x: sort.width - width - 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: ""
+                    color: root.primary
+                    font.pixelSize: 12
+                }
+                background: Rectangle {
+                    color: sort.hovered ? root.hover : root.surface
+                    radius: root.unit
+                    border.color: sort.visualFocus ? root.primary : root.line
+                }
+            }
         }
         RowLayout {
             visible: root.page === 1
@@ -249,72 +557,138 @@ Rectangle {
         }
         LabelText {
             visible: root.page === 2
-            text: "Play a playlist to replace the current queue."
+            text: "Expand a playlist to choose a track. Playback replaces the queue."
+            font.pixelSize: 12
             color: root.muted
             Layout.fillWidth: true
         }
         ListView {
             id: view
+            objectName: "tracks"
+            readonly property int visibleRows: Math.max(1, Math.floor(height / 40))
+            readonly property real rowHeight: height / visibleRows
+            readonly property int rowsPerStep: Math.min(4, Math.max(1, visibleRows - 1))
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: root.page === 0 ? root.results : root.page === 1 ? root.queue : root.lists
+            model: root.page === 0 ? root.results : root.page === 1 ? root.upcomingQueue : root.page === 2 ? root.playlistRows : root.recentRows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            Keys.onReturnPressed: if (currentIndex >= 0) root.activate(model[currentIndex])
+            function scrollBy(distance, keyboard) {
+                cancelFlick()
+                const end = originY + Math.max(0, contentHeight - height)
+                const top = Math.max(originY, Math.min(end, contentY + distance))
+                if (keyboard && activeFocus && count) {
+                    const first = Math.round((top - originY) / rowHeight)
+                    const next = currentIndex + Math.sign(distance) * visibleRows
+                    currentIndex = Math.max(first, Math.min(count - 1, first + visibleRows - 1, next))
+                }
+                contentY = top
+            }
+            WheelHandler {
+                target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    // A standard wheel step is 120 units. Keep fractional input
+                    // from compositor scaling and high-resolution wheels.
+                    const distance = event.pixelDelta.y ? event.pixelDelta.y * 1.75
+                        : event.angleDelta.y / 120 * view.rowsPerStep * view.rowHeight
+                    view.scrollBy(-distance, false)
+                }
+            }
+            Keys.onReturnPressed: if (currentIndex >= 0) root.activate(model[currentIndex], currentIndex)
             delegate: Rectangle {
                 id: row
                 required property var modelData
                 required property int index
-                readonly property bool active: root.page === 1 && modelData.id === root.song.id
+                readonly property bool header: !!modelData.header
+                readonly property bool entry: root.page === 2 && !header
+                readonly property bool active: root.page === 1 ? modelData.id === root.song.id
+                    : root.page === 3 ? index === 0 && modelData.file === root.song.file
+                    : entry && modelData.file === root.song.file
                 width: view.width - 12
-                height: view.height / Math.max(1, Math.floor(view.height / 40))
+                height: view.rowHeight
                 radius: root.unit
-                color: click.hovered ? root.hover : active ? root.selection : "transparent"
+                color: click.hovered ? root.hover : active || (header && modelData.open) ? root.selection : "transparent"
                 border.color: view.activeFocus && ListView.isCurrentItem ? root.primary : "transparent"
                 RowLayout {
                     anchors.fill: parent
                     spacing: root.unit
+                    ActionButton {
+                        visible: row.header
+                        text: ""
+                        symbol: true
+                        hint: "Shuffle " + (row.modelData.name ?? "")
+                        enabled: root.online && !!row.modelData.count
+                        onClicked: root.command("shuffle_list", row.modelData.name)
+                    }
+                    LabelText {
+                        visible: row.entry
+                        Layout.preferredWidth: 34
+                        horizontalAlignment: Text.AlignRight
+                        color: row.active ? root.primary : root.muted
+                        font.pixelSize: 12
+                        text: row.entry ? String(row.modelData.position + 1) : ""
+                    }
                     Button {
                         id: click
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        enabled: root.online
+                        enabled: root.online && !row.modelData.missing && (!row.header || row.modelData.count > 0)
                         focusPolicy: Qt.NoFocus
                         hoverEnabled: true
                         background: null
-                        Accessible.name: root.page === 2 ? "Play " + row.modelData : "Play " + row.modelData.title
-                        onClicked: root.activate(row.modelData)
+                        Accessible.name: (row.header ? (row.modelData.open ? "Collapse " : "Expand ") : "Play ")
+                                         + row.modelData.title
+                        onClicked: root.activate(row.modelData, row.index)
                         contentItem: ColumnLayout {
                             spacing: 0
                             LabelText {
                                 Layout.fillWidth: true
-                                text: root.page === 2 ? String(row.modelData) : row.modelData.title ?? ""
-                                color: row.active ? root.primary : root.ink
-                                font.bold: row.active || root.page === 2
+                                text: (row.header ? (row.modelData.open ? "  " : "  ") : "") + (row.modelData.title ?? "")
+                                color: row.active || (row.header && row.modelData.open) ? root.primary : root.ink
+                                font.bold: row.active || row.header
                             }
                             LabelText {
                                 Layout.fillWidth: true
-                                visible: root.page !== 2
-                                color: root.muted
+                                visible: !row.header
+                                color: row.modelData.missing ? root.warning : root.muted
                                 font.pixelSize: 11
-                                text: [row.modelData.artist, row.modelData.album].filter(Boolean).join("  /  ")
+                                text: row.modelData.missing ? "Missing from library"
+                                    : [row.modelData.artist, row.modelData.album].filter(Boolean).join("  /  ")
                             }
                         }
                     }
                     LabelText {
-                        visible: root.page !== 2
+                        visible: !!row.modelData.file && !row.modelData.missing
                         color: root.muted
                         font.pixelSize: 12
-                        text: root.clock(Number(row.modelData.duration ?? 0))
+                        text: root.playCount(row.modelData.file)
                     }
                     ActionButton {
-                        text: ["+", "−", "Play"][root.page]
-                        hint: ["Add to queue", "Remove from queue", "Play playlist"][root.page]
+                        visible: !!row.modelData.file && !row.modelData.missing
+                        selected: !!root.history[row.modelData.file]?.favorite
                         enabled: root.online
+                        text: selected ? "" : ""
+                        hint: selected ? "Remove from favorites" : "Add to favorites"
+                        symbol: true
+                        onClicked: root.command("favorite", row.modelData.file)
+                    }
+                    LabelText {
+                        visible: !row.modelData.missing
+                        color: row.modelData.error ? root.warning : root.muted
+                        font.pixelSize: 12
+                        text: row.header ? (row.modelData.error || row.modelData.count + (row.modelData.count === 1 ? " track" : " tracks"))
+                                         : root.clock(Number(row.modelData.duration ?? 0))
+                    }
+                    ActionButton {
+                        visible: !row.entry && !row.modelData.missing
+                        text: ["+", "−", "Play", "+"][root.page]
+                        hint: ["Add to queue", "Remove from queue", "Play playlist", "Add to queue"][root.page]
+                        enabled: root.online && (!row.header || row.modelData.count > 0)
                         onClicked: {
-                            if (root.page === 2) root.activate(row.modelData)
-                            else if (root.page === 0) root.command("add", row.modelData.file)
+                            if (row.header) root.command("load", row.modelData.name)
+                            else if (root.page === 0 || root.page === 3) root.command("add", row.modelData.file)
                             else root.command("deleteid", row.modelData.id)
                         }
                     }
@@ -324,7 +698,7 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: !view.count
                 color: root.muted
-                text: ["No tracks found", "Use + in Library to add tracks", "Save a queue to create a playlist"][root.page]
+                text: [root.favoritesOnly ? "No favorites found" : "No tracks found", "Use + in Library to add tracks", "Save a queue to create a playlist", "No recently played tracks yet"][root.page]
             }
         }
         LabelText {

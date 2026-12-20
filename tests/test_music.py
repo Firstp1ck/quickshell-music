@@ -2,6 +2,7 @@
 import json
 import os
 import select
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -40,9 +41,11 @@ port "{port}"
 audio_output {{
     type "null"
     name "Silent"
+    mixer_type "software"
 }}
 ''')
         self.env = dict(os.environ, HOME=str(self.home), MPD_MUSIC_DIR=str(self.root),
+                        XDG_STATE_HOME=str(self.home / "state"), XDG_CONFIG_HOME=str(self.home / "settings"),
                         MPD_HOST="127.0.0.1", MPD_PORT=str(port))
         self.daemon = subprocess.Popen(["mpd", "--no-daemon", config], env=self.env,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -71,13 +74,47 @@ audio_output {{
         self.assertEqual("fromTop", pads["music"]["animation"])
         self.assertEqual(self.module["on-click"], "pypr toggle music")
         self.assertIn("pragma AppId " + pads["music"]["class"], SCRIPT.with_name("shell.qml").read_text())
+        self.assertIn("pragma AppId quickshell.music.window", SCRIPT.with_name("window.qml").read_text())
+        desktop = (CONFIG / "desktop/quickshell-music.desktop").read_text()
+        self.assertIn("StartupWMClass=quickshell.music.window", desktop)
+        self.assertIn("Icon=quickshell-music", desktop)
+        self.assertIn("launch-window.sh", desktop)
+        self.assertTrue(SCRIPT.with_name("icon.svg").is_file())
+        self.assertIn("music-window-float", (CONFIG / "hypr/music.lua").read_text())
         for key, flags in [("one", ("on", "on")), ("repeat", ("on", "off")), ("off", ("off", "off"))]:
             subprocess.run(["sh", "-c", actions[key]], env=self.env, check=True, timeout=4)
             status = self.mpc("status")
             self.assertIn("repeat: " + flags[0], status)
             self.assertIn("single: " + flags[1], status)
 
-    def test_panel(self):
+    def test_waybar_scroll_volume(self):
+        for start, direction, expected in [(40, "up", 45), (40, "down", 35),
+                                           (98, "up", 100), (2, "down", 0)]:
+            with self.subTest(start=start, direction=direction):
+                self.mpc("volume", str(start))
+                command = self.module[f"on-scroll-{direction}"]
+                subprocess.run(["sh", "-c", command], env=self.env, check=True, timeout=4)
+                self.assertEqual(self.mpc("status", "%volume%").strip(), f"{expected}%")
+
+    def test_volume_monitor(self):
+        monitor = subprocess.Popen(["python3", SCRIPT, "watch-volume"], env=self.env,
+                                   stdout=subprocess.PIPE, text=True)
+        self.addCleanup(monitor.stdout.close)
+        self.addCleanup(self.stop, monitor)
+
+        def expect(level):
+            self.assertTrue(select.select([monitor.stdout], [], [], 2)[0])
+            self.assertEqual(monitor.stdout.readline().strip(), str(level))
+
+        expect(100)
+        subprocess.run(["sh", "-c", self.module["on-scroll-down"]], env=self.env, check=True, timeout=4)
+        expect(95)
+        _, send, until = self.panel()
+        send("volume", 0)
+        expect(0)
+        until(lambda d: d["volume"] == 0)
+
+    def panel(self, state="stop"):
         panel = subprocess.Popen(["python3", SCRIPT, "panel"], env=self.env, stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE)
         self.addCleanup(panel.stdin.close)
@@ -86,9 +123,9 @@ audio_output {{
         buffer = b""
         data = {}
 
-        def until(condition):
+        def until(condition, timeout=4):
             nonlocal buffer
-            deadline = time.monotonic() + 4
+            deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 if b"\n" not in buffer:
                     if not select.select([panel.stdout], [], [], 0.25)[0]:
@@ -107,13 +144,17 @@ audio_output {{
             panel.stdin.write((json.dumps([action, arg]) + "\n").encode())
             panel.stdin.flush()
 
-        until(lambda d: d.get("state") == "stop")
+        until(lambda d: d.get("state") == state)
+        return data, send, until
+
+    def test_panel(self):
+        data, send, until = self.panel()
         self.assertCountEqual([t["file"] for t in data["library"]], self.files)
         for file in self.files:
             send("add", file)
         until(lambda d: len(d["queue"]) == 2)
         send("save", "Night 01")
-        until(lambda d: d.get("lists") == ["Night 01"])
+        until(lambda d: d.get("lists") == [{"name": "Night 01", "files": self.files}])
         playlist = self.root / "Playlists/Night 01.m3u8"
         original = playlist.read_bytes()
         send("deleteid", data["queue"][0]["id"])
@@ -130,6 +171,7 @@ audio_output {{
         playlist.write_bytes(original)
         send("load", "Night 01")
         until(lambda d: d["state"] == "play" and len(d["queue"]) == 2)
+        self.assertEqual(data["next_id"], data["queue"][1]["id"])
         self.assertEqual(self.mpc("-f", "%file%", "playlist").splitlines(), self.files)
         send("next")
         until(lambda d: d["current"].get("file") == self.files[1])
@@ -143,6 +185,157 @@ audio_output {{
         until(lambda d: d["shuffle"])
         self.mpc("stop")
         until(lambda d: d["state"] == "stop")
+
+    def make_playlist(self, files):
+        path = self.root / 'Playlists/Night "雪".m3u8'
+        path.parent.mkdir()
+        path.write_text("#EXTM3U\n" + "".join("../" + name + "\n" for name in files), encoding="utf-8-sig")
+        return path
+
+    def test_playlist_selection(self):
+        files = self.files * 2
+        path = self.make_playlist(files)
+        self.mpc("add", self.files[1])
+        self.mpc("random", "on")
+        data, send, until = self.panel()
+        self.assertEqual(data["lists"], [{"name": path.stem, "files": files}])
+        self.assertEqual(self.mpc("-f", "%file%", "playlist").splitlines(), self.files[1:])
+        send("load_at", dict(name=path.stem, index=2, file=files[2]))
+        until(lambda d: d["state"] == "play" and len(d["queue"]) == len(files))
+        self.assertEqual(data["current"]["id"], data["queue"][2]["id"])
+        self.assertFalse(data["shuffle"])
+        send("next")
+        until(lambda d: d["current"]["id"] == d["queue"][3]["id"])
+        send("previous")
+        until(lambda d: d["current"]["id"] == d["queue"][2]["id"])
+        original = data["queue"]
+        for idx in (-1, len(files)):
+            send("load_at", dict(name=path.stem, index=idx, file=files[0]))
+            until(lambda d: "Playlist changed" in d.get("message", ""))
+        path.write_text("../" + files[1] + "\n")
+        send("load_at", dict(name=path.stem, index=0, file=files[0]))
+        until(lambda d: d["lists"][0]["files"] == files[1:2])
+        self.assertEqual(data["queue"], original)
+        self.assertEqual(data["current"]["id"], original[2]["id"])
+
+    def test_playlist_shuffle(self):
+        files = self.files * 3
+        path = self.make_playlist(files)
+        saved = path.read_bytes()
+        self.mpc("add", files[0])
+        data, send, until = self.panel()
+        send("one")
+        until(lambda d: d.get("mode") == "one")
+        send("shuffle_list", path.stem)
+        until(lambda d: d["state"] == "play" and d["shuffle"] and len(d["queue"]) == len(files))
+        self.assertEqual(data["mode"], "off")
+        self.assertEqual([t["file"] for t in data["queue"]], files)
+        seen = []
+        for _ in files:
+            current = data["current"]["id"]
+            seen.append(current)
+            send("next")
+            until(lambda d: d["state"] == "stop" or d["current"]["id"] != current)
+        self.assertEqual(data["state"], "stop")
+        self.assertCountEqual(seen, [t["id"] for t in data["queue"]])
+        self.assertEqual(path.read_bytes(), saved)
+
+    def test_music_volume(self):
+        data, send, until = self.panel()
+        self.assertEqual(data["volume"], 100)
+        self.mpc("add", self.files[0])
+        self.mpc("play")
+        until(lambda d: d["state"] == "play")
+        song = data["current"]["id"]
+        for level in (43, 0, 100):
+            send("volume", level)
+            until(lambda d: d["volume"] == level)
+            self.assertIn(str(level) + "%", self.mpc("status", "%volume%"))
+        self.mpc("volume", "29")
+        until(lambda d: d["volume"] == 29)
+        self.assertEqual(data["current"]["id"], song)
+        self.assertEqual(data["state"], "play")
+        send("volume", 101)
+        until(lambda d: "between 0 and 100" in d.get("message", ""))
+        self.assertIn("29%", self.mpc("status", "%volume%"))
+        # Rapid volume bursts should settle quickly on the final value and clear the prior error.
+        start = time.monotonic()
+        for level in range(30, 81, 5):
+            send("volume", level)
+        until(lambda d: d["volume"] == 80 and d.get("message", "") == "")
+        self.assertLess(time.monotonic() - start, 1.5)
+        self.assertIn("80%", self.mpc("status", "%volume%"))
+
+    def test_favorites(self):
+        data, send, until = self.panel()
+        file = self.files[0]
+        send("favorite", file)
+        until(lambda d: d.get("history", {}).get(file, {}).get("favorite"))
+        self.assertEqual(data["history"][file]["plays"], 0)
+        _, second, updated = self.panel()
+        updated(lambda d: d.get("history", {}).get(file, {}).get("favorite"))
+        second("favorite", file)
+        until(lambda d: not d["history"][file]["favorite"])
+        send("favorite", "missing.wav")
+        until(lambda d: "no longer" in d.get("message", ""))
+
+    def test_background_listening(self):
+        bars = []
+        for _ in range(2):
+            bar = subprocess.Popen(["python3", SCRIPT, "bar"], env=self.env, stdout=subprocess.DEVNULL)
+            self.addCleanup(self.stop, bar)
+            bars.append(bar)
+        file = self.files[0]
+        self.mpc("add", file)
+        time.sleep(0.25)
+        start = time.monotonic()
+        self.mpc("play")
+        time.sleep(1)
+        self.mpc("pause")
+        data, _, until = self.panel("pause")
+        time.sleep(1)
+        self.mpc("play")
+        until(lambda d: d.get("history", {}).get(file, {}).get("plays"), 13)
+        self.assertGreaterEqual(time.monotonic() - start, 11)
+        time.sleep(1)
+        self.mpc("stop")
+        until(lambda d: d["state"] == "stop")
+        self.assertEqual(data["history"][file]["plays"], 1)
+        self.assertTrue(all(bar.poll() is None for bar in bars))
+
+    def test_repeat_one(self):
+        data, send, until = self.panel()
+        file = self.files[0]
+        send("one")
+        send("start", file)
+        until(lambda d: d.get("history", {}).get(file, {}).get("plays") == 1, 13)
+        send("seek", "18")
+        until(lambda d: d["elapsed"] >= 17)
+        until(lambda d: d["elapsed"] < 2)
+        until(lambda d: d["history"][file]["plays"] == 2, 13)
+        self.assertEqual([e["file"] for e in data.get("recent", [])], [file])
+        self.assertEqual(len(data["queue"]), 1)
+
+    def test_discovery(self):
+        marker = Path(self.env["XDG_CONFIG_HOME"]) / "quickshell-music/move-downloads"
+        subprocess.run(["python3", SCRIPT, "enable-downloads"], env=self.env, check=True, timeout=3)
+        self.assertTrue(marker.is_file())
+        inbox = self.home / "Downloads"
+        inbox.mkdir()
+        deep = self.home / "album/disk/tracks"
+        deep.mkdir(parents=True)
+        (self.root / "linked").symlink_to(self.home / "album")
+        data, _, until = self.panel()
+        self.assertTrue(all(t.get("added") or t.get("last-modified") for t in data["library"]))
+        incoming = inbox / "new.wav"
+        shutil.copyfile(self.root / self.files[0], incoming)
+        shutil.copyfile(incoming, deep / "song.wav")
+        until(lambda d: {"linked/disk/tracks/song.wav", "Downloads/new.wav"} <=
+              {t["file"] for t in d["library"]}, 12)
+        self.assertFalse(os.path.lexists(incoming))
+        self.assertFalse((self.root / "Downloads/new.wav").is_symlink())
+        self.assertEqual((self.root / "Downloads/new.wav").read_bytes(), (self.root / self.files[0]).read_bytes())
+        self.assertTrue((deep / "song.wav").is_file())
 
 
 if __name__ == "__main__":
