@@ -48,6 +48,9 @@ Rectangle {
     property string message: ""
     property int page: 0
     property real elapsed: 0
+    property int lastAudible: 25
+    readonly property bool hasVolume: online && (stateInfo.volume ?? -1) >= 0
+    readonly property bool compact: width < 630
     readonly property bool online: stateInfo.state !== "offline"
     readonly property bool playing: stateInfo.state === "play"
     readonly property var song: stateInfo.current ?? ({})
@@ -86,6 +89,8 @@ Rectangle {
         }
         if (data.state !== undefined) {
             stateInfo = data
+            if (data.volume > 0) lastAudible = data.volume
+            if (hasVolume && !volume.pressed && !sendVolume.running) volume.value = data.volume
             elapsed = data.elapsed
             tick.restart()
             if (!playing) tick.stop()
@@ -110,6 +115,11 @@ Rectangle {
         } else {
             command("load_at", {name: item.name, index: item.position, file: item.file})
         }
+    }
+    Timer {
+        id: sendVolume
+        interval: 50
+        onTriggered: if (root.hasVolume) root.command("volume", Math.round(volume.value))
     }
     Timer {
         id: tick
@@ -262,10 +272,72 @@ Rectangle {
             ActionButton { text: ""; symbol: true; hint: "Next"; onClicked: root.command("next", "") }
             ActionButton { text: ""; symbol: true; hint: "Stop"; onClicked: root.command("stop", "") }
             Item { Layout.fillWidth: true }
-            ActionButton { text: "  Shuffle"; selected: !!root.stateInfo.shuffle; onClicked: root.command("random", "") }
+            RowLayout {
+                spacing: 2
+                ActionButton {
+                    objectName: "mute"
+                    symbol: true
+                    text: volume.value === 0 ? "󰖁" : volume.value < 50 ? "" : ""
+                    selected: root.hasVolume && volume.value === 0
+                    enabled: root.hasVolume
+                    hint: !root.hasVolume ? "MPD volume unavailable" : selected ? "Unmute music" : "Mute music"
+                    onClicked: root.command("volume", selected ? root.lastAudible : 0)
+                }
+                Slider {
+                    id: volume
+                    objectName: "volume"
+                    Accessible.name: "Music volume"
+                    enabled: root.hasVolume
+                    Layout.minimumWidth: 55
+                    Layout.preferredWidth: root.compact ? 86 : 118
+                    implicitHeight: 28
+                    to: 100
+                    stepSize: 1
+                    wheelEnabled: true
+                    onMoved: if (!sendVolume.running) sendVolume.start()
+                    background: Rectangle {
+                        x: volume.leftPadding
+                        y: (volume.height - height) / 2
+                        width: volume.availableWidth
+                        height: 4
+                        radius: 2
+                        color: root.line
+                        Rectangle {
+                            width: volume.visualPosition * parent.width
+                            height: parent.height
+                            radius: 2
+                            color: root.hasVolume ? root.primary : "transparent"
+                        }
+                    }
+                    handle: Rectangle {
+                        x: volume.leftPadding + volume.visualPosition * (volume.availableWidth - width)
+                        y: (volume.height - height) / 2
+                        width: 10
+                        height: width
+                        radius: 5
+                        visible: root.hasVolume
+                        color: volume.visualFocus || volume.pressed ? root.ink : root.primary
+                    }
+                }
+                LabelText {
+                    Layout.preferredWidth: 34
+                    font.pixelSize: 12
+                    color: root.hasVolume ? root.ink : root.muted
+                    horizontalAlignment: Text.AlignRight
+                    text: root.hasVolume ? Math.round(volume.value) + "%" : "N/A"
+                }
+            }
+            Item { Layout.fillWidth: true }
+            ActionButton {
+                text: root.compact ? "" : "  Shuffle"
+                hint: "Shuffle"
+                selected: !!root.stateInfo.shuffle
+                onClicked: root.command("random", "")
+            }
             ActionButton {
                 readonly property string mode: root.stateInfo.mode ?? "off"
-                text: "  " + ({off: "Repeat off", repeat: "Repeat all", one: "Repeat one"})[mode]
+                hint: ({off: "Repeat off", repeat: "Repeat all", one: "Repeat one"})[mode]
+                text: root.compact ? (mode === "one" ? " 1" : "") : "  " + hint
                 selected: mode !== "off"
                 onClicked: root.command(({off: "repeat", repeat: "one", one: "off"})[mode], "")
             }

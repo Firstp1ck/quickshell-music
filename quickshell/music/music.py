@@ -168,6 +168,10 @@ def control(mpd, action, arg=None, library=()):
         song = dict(mpd.call("addid", arg))
         if action == "start":
             mpd.call("playid", song["id"])
+    elif action == "volume":
+        if type(arg) is not int or not 0 <= arg <= 100:
+            raise ValueError("Music volume must be between 0 and 100")
+        mpd.call("setvol", arg)
     elif action == "seek":
         mpd.call("seekcur", float(arg))
     elif action == "save":
@@ -201,6 +205,7 @@ def display(mpd, bar):
         emit(text=f"{icon} {label}", tooltip=f"{label}\nLeft: library · Middle: play/pause · Right: controls")
     else:
         emit(state=state, current=song, mode=mode, shuffle=status["random"] == "1",
+             volume=int(status.get("volume", -1)),
              elapsed=float(status.get("elapsed", 0)), duration=float(status.get("duration", 0)),
              updating="updating_db" in status, error=status.get("error", ""))
     return status, song
@@ -213,6 +218,9 @@ def watch(mpd, bar, worker):
     next_scan = 0
     refresh = False
     inputs = [mpd.sock] if bar else [mpd.sock, sys.stdin]
+    events = ["player", "options", "playlist", "database", "update"]
+    if not bar:
+        events.append("mixer")
     library = []
     catalog = None
     pending = b""
@@ -233,7 +241,7 @@ def watch(mpd, bar, worker):
         owner = history.claim()
         delay = history.observe(status, song) if owner else None
         deadline = time.monotonic() + delay if delay is not None else float("inf")
-        mpd.send("idle", "player", "options", "playlist", "database", "update")
+        mpd.send("idle", *events)
         while True:
             if not bar:
                 snapshot = history.snapshot()

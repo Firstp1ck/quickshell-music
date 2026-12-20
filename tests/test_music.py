@@ -41,6 +41,7 @@ port "{port}"
 audio_output {{
     type "null"
     name "Silent"
+    mixer_type "software"
 }}
 ''')
         self.env = dict(os.environ, HOME=str(self.home), MPD_MUSIC_DIR=str(self.root),
@@ -203,6 +204,25 @@ audio_output {{
         self.assertEqual(data["state"], "stop")
         self.assertCountEqual(seen, [t["id"] for t in data["queue"]])
         self.assertEqual(path.read_bytes(), saved)
+
+    def test_music_volume(self):
+        data, send, until = self.panel()
+        self.assertEqual(data["volume"], 100)
+        self.mpc("add", self.files[0])
+        self.mpc("play")
+        until(lambda d: d["state"] == "play")
+        song = data["current"]["id"]
+        for level in (43, 0, 100):
+            send("volume", level)
+            until(lambda d: d["volume"] == level)
+            self.assertIn(str(level) + "%", self.mpc("status", "%volume%"))
+        self.mpc("volume", "29")
+        until(lambda d: d["volume"] == 29)
+        self.assertEqual(data["current"]["id"], song)
+        self.assertEqual(data["state"], "play")
+        send("volume", 101)
+        until(lambda d: "between 0 and 100" in d.get("message", ""))
+        self.assertIn("29%", self.mpc("status", "%volume%"))
 
     def test_favorites(self):
         data, send, until = self.panel()

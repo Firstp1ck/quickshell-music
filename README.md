@@ -7,6 +7,9 @@ Playback continues when Pyprland hides the window.
 
 - Left-click the Waybar title to show or hide the Pyprland scratchpad.
   Middle-click toggles playback. Right-click opens the controls.
+- Drag the music volume slider from 0 to 100%, scroll over it, or use its
+  arrow keys. Click the speaker to mute and restore the last audible level.
+  If the panel starts muted, unmuting defaults to 25%.
 - Press Ctrl+D to scroll down one page or Ctrl+U to scroll up one page
   in Library, Queue or Playlists. Both work while typing a search.
 - Search the library with Ctrl+F. Click a track to queue it and play it
@@ -75,6 +78,12 @@ read imported titles. To disable future moves, remove
 Use Quickshell, Qt Quick Controls, Python 3, MPD, mpc, Waybar, Pyprland,
 Hyprland with Lua configuration, and JetBrainsMono Nerd Font.
 
+For independent music volume, set `mixer_type "software"` inside the
+active `audio_output` block in your MPD configuration and restart MPD.
+The slider controls MPD's mixer across all clients. A hardware mixer may
+also affect other apps. When no mixer is available, the slider is disabled.
+Enable MPD's state file to retain the volume across restarts.
+
 1. Start MPD locally and check the indexed library with `mpc stats`.
    The player connects to 127.0.0.1 on port 6600. If your music directory
    differs from `~/Musik`, set `MPD_MUSIC_DIR` to the absolute directory
@@ -105,5 +114,5 @@ Hyprland with Lua configuration, and JetBrainsMono Nerd Font.
 Run `python3 -m unittest discover -s tests -v` from the repository root.
 The tests start a temporary MPD with silent output and generated tracks.
 
-To check keyboard and wheel scrolling in all three tabs with Qt 6 on Arch,
-run `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunner -input tests/tst_scroll.qml`.
+To check scrolling and volume controls with Qt 6 on Arch,
+run `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunner -input tests`.
