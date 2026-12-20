@@ -1,0 +1,12 @@
+[pyprland]
+plugins = ["scratchpads"]
+
+[scratchpads.music]
+animation = "fromTop"
+command = 'qs -p "$HOME/.config/quickshell/music"'
+class = "quickshell.music"
+size = "90% 80%"
+max_size = "660px 510px"
+margin = 50
+unfocus = "hide"
+lazy = true

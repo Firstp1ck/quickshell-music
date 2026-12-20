@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <object class="GtkMenu" id="menu">
+    <child>
+      <object class="GtkMenuItem" id="toggle">
+        <property name="label">Play / pause</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="prev">
+        <property name="label">Previous</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="next">
+        <property name="label">Next</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="stop">
+        <property name="label">Stop</property>
+      </object>
+    </child>
+    <child><object class="GtkSeparatorMenuItem"/></child>
+    <child>
+      <object class="GtkMenuItem" id="random">
+        <property name="label">Toggle shuffle</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="repeat">
+        <property name="label">Repeat playlist</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="one">
+        <property name="label">Repeat this song</property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkMenuItem" id="off">
+        <property name="label">Repeat off</property>
+      </object>
+    </child>
+    <child><object class="GtkSeparatorMenuItem"/></child>
+    <child>
+      <object class="GtkMenuItem" id="update">
+        <property name="label">Refresh library</property>
+      </object>
+    </child>
+  </object>
+</interface>

@@ -1,0 +1,217 @@
+"""Local MPD controls for Waybar and the Quickshell music scratchpad."""
+import json
+import os
+import select
+import socket
+import sys
+import tempfile
+from pathlib import Path
+
+MUSIC = Path(os.environ.get("MPD_MUSIC_DIR", Path.home() / "Musik")).expanduser()
+PLAYLISTS = MUSIC / "Playlists"
+MODES = {"off": (0, 0), "repeat": (1, 0), "one": (1, 1)}
+
+
+def quote(value):
+    text = str(value)
+    if any(c in text for c in "\r\n\0"):
+        raise ValueError("Invalid character in MPD argument")
+    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+class Connection:
+    def __init__(self):
+        self.sock = socket.create_connection(("127.0.0.1", int(os.getenv("MPD_PORT", 6600))), 4)
+        self.reader = self.sock.makefile("r", encoding="utf-8", errors="replace")
+        if not self.reader.readline().startswith("OK MPD "):
+            raise ConnectionError("No MPD greeting")
+
+    def send(self, command, *args):
+        line = " ".join([command, *map(quote, args)])
+        self.sock.sendall((line + "\n").encode())
+
+    def response(self):
+        result = []
+        for line in self.reader:
+            if line == "OK\n":
+                return result
+            if line.startswith("ACK "):
+                raise ValueError(line.split("}", 1)[-1].strip())
+            key, _, value = line.rstrip("\n").partition(": ")
+            result.append((key.lower(), value))
+        raise ConnectionError("MPD disconnected")
+
+    def call(self, command, *args):
+        self.send(command, *args)
+        return self.response()
+
+
+def tracks(fields):
+    items = []
+    for key, value in fields:
+        if key == "file":
+            items.append({"file": value})
+        elif key in ("directory", "playlist"):
+            continue
+        elif items and key in ("title", "artist", "album", "duration", "id"):
+            items[-1].setdefault(key, value)
+    for item in items:
+        path = Path(item["file"])
+        if "://" in item["file"]:
+            item["file"] = ""
+            item.setdefault("title", "Stream")
+        else:
+            item.setdefault("title", path.stem)
+            item.setdefault("album", path.parent.name)
+    return items
+
+
+def playlist_path(name):
+    if not name.strip() or name.startswith(".") or "/" in name or len(name.encode()) > 200:
+        raise ValueError("Choose a short playlist name without slashes")
+    quote(name)
+    return PLAYLISTS / (name + ".m3u8")
+
+
+def save(name, queue):
+    target = playlist_path(name)
+    if not queue or any(not t["file"] for t in queue):
+        raise ValueError("Queue local tracks before saving. Remove any streams first.")
+    PLAYLISTS.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=PLAYLISTS) as temp:
+        staged = Path(temp) / "playlist"
+        staged.write_text("#EXTM3U\n" + "".join("../" + t["file"] + "\n" for t in queue),
+                          encoding="utf-8")
+        try:
+            os.link(staged, target)
+        except FileExistsError:
+            raise ValueError("That playlist already exists. Choose a new name.") from None
+
+
+def load(mpd, name, library):
+    entries = playlist_path(name).read_text(encoding="utf-8-sig").splitlines()
+    files = [os.path.normpath("Playlists/" + line) for line in entries
+             if line and not line.startswith("#")]
+    available = {t["file"] for t in library}
+    if not files or any(f not in available for f in files):
+        raise ValueError("Empty playlist or missing track. Refresh the library.")
+    # Stage the new queue before removing old entries, using stable MPD IDs.
+    old = tracks(mpd.call("playlistinfo"))
+    added = []
+    try:
+        for file in files:
+            added.append(dict(mpd.call("addid", file))["id"])
+    except ValueError:
+        for song in added:
+            mpd.call("deleteid", song)
+        raise
+    mpd.call("playid", added[0])
+    for song in old:
+        mpd.call("deleteid", song["id"])
+
+
+def control(mpd, action, arg=None, library=()):
+    if action in MODES:
+        repeat, single = MODES[action]
+        mpd.call("single", single)
+        mpd.call("repeat", repeat)
+    elif action in ("next", "previous", "stop", "update"):
+        mpd.call(action)
+    elif action in ("toggle", "random"):
+        status = dict(mpd.call("status"))
+        if action == "random":
+            mpd.call("random", int(status["random"] == "0"))
+        elif status["state"] == "play":
+            mpd.call("pause", 1)
+        else:
+            mpd.call("play")
+    elif action in ("playid", "deleteid"):
+        mpd.call(action, int(arg))
+    elif action in ("add", "start"):
+        song = dict(mpd.call("addid", arg))
+        if action == "start":
+            mpd.call("playid", song["id"])
+    elif action == "seek":
+        mpd.call("seekcur", float(arg))
+    elif action == "save":
+        save(arg, tracks(mpd.call("playlistinfo")))
+    elif action == "load":
+        load(mpd, arg, library)
+    else:
+        raise ValueError("Unknown control")
+
+
+def emit(**data):
+    print(json.dumps(data), flush=True)
+
+
+def display(mpd, bar):
+    status = dict(mpd.call("status"))
+    song = next(iter(tracks(mpd.call("currentsong"))), {})
+    mode = "off" if status["repeat"] == "0" else "one" if status["single"] == "1" else "repeat"
+    state = status["state"]
+    if bar:
+        label = "Music"
+        if state != "stop" and song:
+            label = " · ".join(filter(None, [song.get("artist"), song["title"]]))
+            if ".NSFW" in Path(song["file"]).parts:
+                label = "Private track"
+        icon = {"play": "", "pause": "", "stop": ""}[state]
+        emit(text=f"{icon} {label}", tooltip=f"{label}\nLeft: library · Middle: play/pause · Right: controls")
+    else:
+        emit(state=state, current=song, mode=mode, shuffle=status["random"] == "1",
+             elapsed=float(status.get("elapsed", 0)), duration=float(status.get("duration", 0)),
+             updating="updating_db" in status, error=status.get("error", ""))
+
+
+def watch(mpd, bar):
+    inputs = [mpd.sock] if bar else [mpd.sock, sys.stdin]
+    library = []
+    pending = b""
+    changes = {"database", "playlist"}
+    while True:
+        if not bar:
+            if "database" in changes:
+                library = tracks(mpd.call("listallinfo"))
+                library.sort(key=lambda t: (".NSFW" in Path(t["file"]).parts, t["file"].casefold()))
+                emit(library=library)
+            if "playlist" in changes:
+                emit(queue=tracks(mpd.call("playlistinfo")))
+            emit(lists=sorted(p.stem for p in PLAYLISTS.glob("*.m3u8")))
+        display(mpd, bar)
+        mpd.send("idle", "player", "options", "playlist", "database", "update")
+        ready = select.select(inputs, [], [])[0]
+        if mpd.sock not in ready:
+            mpd.send("noidle")
+        changes = {value for _, value in mpd.response()}
+        if not bar and sys.stdin in ready:
+            chunk = os.read(sys.stdin.fileno(), 65536)
+            if not chunk:
+                return
+            pending += chunk
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                action, arg = json.loads(line)
+                try:
+                    control(mpd, action, arg, library)
+                    emit(message=("Saved " + arg) if action == "save" else "")
+                except (ValueError, FileNotFoundError, PermissionError) as exc:
+                    emit(message=str(exc))
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1]
+    try:
+        client = Connection()
+        if mode in MODES:
+            control(client, mode)
+        else:
+            watch(client, mode == "bar")
+    except BrokenPipeError:
+        pass
+    except OSError as exc:
+        if mode == "bar":
+            emit(text=" Offline", tooltip="MPD unavailable")
+        else:
+            print(exc, file=sys.stderr)
+        sys.exit(1)

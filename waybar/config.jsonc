@@ -1,0 +1,28 @@
+{
+  "modules-center": [
+    "custom/music"
+  ],
+  "custom/music": {
+    "exec": "python3 \"$HOME/.config/quickshell/music/music.py\" bar",
+    "return-type": "json",
+    "restart-interval": 3,
+    "escape": true,
+    "max-length": 34,
+    "on-click": "pypr toggle music",
+    "on-click-middle": "mpc toggle",
+    "exec-on-event": false,
+    "menu": "on-click-right",
+    "menu-file": "$HOME/.config/waybar/music_menu.xml",
+    "menu-actions": {
+      "toggle": "mpc toggle",
+      "prev": "mpc prev",
+      "next": "mpc next",
+      "stop": "mpc stop",
+      "random": "mpc random",
+      "repeat": "python3 \"$HOME/.config/quickshell/music/music.py\" repeat",
+      "one": "python3 \"$HOME/.config/quickshell/music/music.py\" one",
+      "off": "python3 \"$HOME/.config/quickshell/music/music.py\" off",
+      "update": "mpc update"
+    }
+  }
+}

@@ -1,0 +1,149 @@
+"""Exercise the Waybar commands and the panel against a private, silent MPD."""
+import json
+import os
+import select
+import socket
+import subprocess
+import tempfile
+import time
+import tomllib
+import unittest
+import wave
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+CONFIG = Path(__file__).resolve().parents[1]
+SCRIPT = CONFIG / "quickshell/music/music.py"
+
+
+class MusicTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name)
+        self.root = self.home / "Musik"
+        self.root.mkdir()
+        (self.home / ".config").symlink_to(CONFIG)
+        self.files = ['A "quoted" & 雪.wav', 'Track two.wav']
+        for name in self.files:
+            with wave.open(str(self.root / name), "wb") as f:
+                f.setparams((1, 2, 8000, 0, "NONE", ""))
+                f.writeframes(bytes(20 * 8000 * 2))
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        config = self.home / "mpd.conf"
+        config.write_text(f'''music_directory "{self.root}"
+db_file "{self.home}/db"
+bind_to_address "127.0.0.1"
+port "{port}"
+audio_output {{
+    type "null"
+    name "Silent"
+}}
+''')
+        self.env = dict(os.environ, HOME=str(self.home), MPD_MUSIC_DIR=str(self.root),
+                        MPD_HOST="127.0.0.1", MPD_PORT=str(port))
+        self.daemon = subprocess.Popen(["mpd", "--no-daemon", config], env=self.env,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(self.stop, self.daemon)
+        for _ in range(100):
+            self.assertIsNone(self.daemon.poll())
+            if subprocess.run(["mpc", "stats"], env=self.env, capture_output=True, timeout=2).returncode == 0:
+                break
+            time.sleep(0.05)
+        self.mpc("-w", "update")
+        self.module = json.loads((CONFIG / "waybar/config.jsonc").read_text())["custom/music"]
+
+    @staticmethod
+    def stop(process):
+        process.terminate()
+        process.wait(timeout=4)
+
+    def mpc(self, *args):
+        return subprocess.check_output(["mpc", *args], text=True, timeout=5, env=self.env)
+
+    def test_waybar_menu(self):
+        menu = ET.parse(CONFIG / "waybar/music_menu.xml")
+        actions = self.module["menu-actions"]
+        self.assertEqual({node.get("id") for node in menu.findall(".//object[@class='GtkMenuItem']")}, set(actions))
+        pads = tomllib.loads((CONFIG / "pypr/config.toml").read_text())["scratchpads"]
+        self.assertEqual("fromTop", pads["music"]["animation"])
+        self.assertEqual(self.module["on-click"], "pypr toggle music")
+        self.assertIn("pragma AppId " + pads["music"]["class"], SCRIPT.with_name("shell.qml").read_text())
+        for key, flags in [("one", ("on", "on")), ("repeat", ("on", "off")), ("off", ("off", "off"))]:
+            subprocess.run(["sh", "-c", actions[key]], env=self.env, check=True, timeout=4)
+            status = self.mpc("status")
+            self.assertIn("repeat: " + flags[0], status)
+            self.assertIn("single: " + flags[1], status)
+
+    def test_panel(self):
+        panel = subprocess.Popen(["python3", SCRIPT, "panel"], env=self.env, stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE)
+        self.addCleanup(panel.stdin.close)
+        self.addCleanup(panel.stdout.close)
+        self.addCleanup(self.stop, panel)
+        buffer = b""
+        data = {}
+
+        def until(condition):
+            nonlocal buffer
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                if b"\n" not in buffer:
+                    if not select.select([panel.stdout], [], [], 0.25)[0]:
+                        continue
+                    chunk = os.read(panel.stdout.fileno(), 65536)
+                    self.assertTrue(chunk, "Player disconnected")
+                    buffer += chunk
+                    continue
+                line, buffer = buffer.split(b"\n", 1)
+                data.update(json.loads(line))
+                if condition(data):
+                    return
+            self.fail(f"No matching player event: {data}")
+
+        def send(action, arg=""):
+            panel.stdin.write((json.dumps([action, arg]) + "\n").encode())
+            panel.stdin.flush()
+
+        until(lambda d: d.get("state") == "stop")
+        self.assertCountEqual([t["file"] for t in data["library"]], self.files)
+        for file in self.files:
+            send("add", file)
+        until(lambda d: len(d["queue"]) == 2)
+        send("save", "Night 01")
+        until(lambda d: d.get("lists") == ["Night 01"])
+        playlist = self.root / "Playlists/Night 01.m3u8"
+        original = playlist.read_bytes()
+        send("deleteid", data["queue"][0]["id"])
+        until(lambda d: len(d["queue"]) == 1)
+        send("save", "Night 01")
+        until(lambda d: "already exists" in d.get("message", ""))
+        self.assertEqual(original, playlist.read_bytes())
+        send("save", "../bad")
+        until(lambda d: "slashes" in d.get("message", ""))
+        playlist.write_text("../missing.wav\n")
+        send("load", "Night 01")
+        until(lambda d: "missing track" in d.get("message", ""))
+        self.assertEqual(self.mpc("-f", "%file%", "playlist").splitlines(), self.files[1:])
+        playlist.write_bytes(original)
+        send("load", "Night 01")
+        until(lambda d: d["state"] == "play" and len(d["queue"]) == 2)
+        self.assertEqual(self.mpc("-f", "%file%", "playlist").splitlines(), self.files)
+        send("next")
+        until(lambda d: d["current"].get("file") == self.files[1])
+        send("previous")
+        until(lambda d: d["current"].get("file") == self.files[0])
+        send("seek", "5")
+        until(lambda d: 4 <= d["elapsed"] <= 7)
+        send("toggle")
+        until(lambda d: d["state"] == "pause")
+        send("random")
+        until(lambda d: d["shuffle"])
+        self.mpc("stop")
+        until(lambda d: d["state"] == "stop")
+
+
+if __name__ == "__main__":
+    unittest.main()
