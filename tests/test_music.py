@@ -137,6 +137,7 @@ audio_output {{
         playlist.write_bytes(original)
         send("load", "Night 01")
         until(lambda d: d["state"] == "play" and len(d["queue"]) == 2)
+        self.assertEqual(data["next_id"], data["queue"][1]["id"])
         self.assertEqual(self.mpc("-f", "%file%", "playlist").splitlines(), self.files)
         send("next")
         until(lambda d: d["current"].get("file") == self.files[1])

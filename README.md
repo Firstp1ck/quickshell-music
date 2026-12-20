@@ -18,8 +18,9 @@ Playback continues when Pyprland hides the window.
   library and works together with search. Sort by **Newest** (date added
   to MPD), **Most played**, **Last played**, **Title A–Z**, or **Folder**.
   Sorting leaves the queue and saved playlists in their original order.
-- In Queue, click a track to play it or use − to remove it. To create a
-  playlist, enter a new name and select **Save queue**.
+- In Queue, the currently playing track sits at the top followed by upcoming
+  tracks (hiding already-played songs). Click a track to play it or use − to
+  remove it. To create a playlist, enter a new name and select **Save queue**.
 - In Playlists, click a name to expand or collapse its numbered tracks.
   Browsing leaves playback alone. Click a song to start there, or **Play**
   to start at the beginning. The shuffle icon to the left of each playlist

@@ -192,7 +192,8 @@ def emit(**data):
 
 def emit_panel_state(status, song):
     mode = "off" if status["repeat"] == "0" else "one" if status["single"] == "1" else "repeat"
-    emit(state=status["state"], current=song, mode=mode, shuffle=status["random"] == "1",
+    emit(state=status["state"], current=song, next_id=status.get("nextsongid", ""),
+         mode=mode, shuffle=status["random"] == "1",
          volume=int(status.get("volume", -1)),
          elapsed=float(status.get("elapsed", 0)), duration=float(status.get("duration", 0)),
          updating="updating_db" in status, error=status.get("error", ""))

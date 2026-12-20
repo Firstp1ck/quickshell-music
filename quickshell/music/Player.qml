@@ -58,6 +58,20 @@ Rectangle {
     readonly property bool online: stateInfo.state !== "offline"
     readonly property bool playing: stateInfo.state === "play"
     readonly property var song: stateInfo.current ?? ({})
+    readonly property var upcomingQueue: {
+        if (!queue.length || stateInfo.state === "stop" || !song.id) return queue
+        const index = queue.findIndex(t => t.id === song.id)
+        if (index < 0) return queue
+        if (stateInfo.shuffle) {
+            const current = queue[index]
+            const nextId = stateInfo.next_id ?? ""
+            const nextTrack = nextId && nextId !== current.id ? queue.find(t => t.id === nextId) : null
+            const rest = queue.filter(t => t.id !== current.id && (!nextTrack || t.id !== nextTrack.id))
+            return nextTrack ? [current, nextTrack].concat(rest) : [current].concat(rest)
+        }
+        const tail = queue.slice(index)
+        return stateInfo.mode === "repeat" ? tail.concat(queue.slice(0, index)) : tail
+    }
     readonly property real duration: stateInfo.duration ?? 0
     readonly property var results: {
         const needle = search.text.trim().toLocaleLowerCase()
@@ -424,7 +438,8 @@ Rectangle {
                 ActionButton {
                     required property string modelData
                     required property int index
-                    text: modelData + " " + [root.library.length, root.queue.length, root.lists.length][index]
+                    objectName: "tab-" + modelData.toLowerCase()
+                    text: modelData + " " + [root.library.length, root.upcomingQueue.length, root.lists.length][index]
                     selected: root.page === index
                     onClicked: { root.page = index; root.message = "" }
                 }
@@ -523,7 +538,7 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: root.page === 0 ? root.results : root.page === 1 ? root.queue : root.playlistRows
+            model: root.page === 0 ? root.results : root.page === 1 ? root.upcomingQueue : root.playlistRows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             function scrollBy(distance, keyboard) {
                 cancelFlick()
