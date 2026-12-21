@@ -114,7 +114,7 @@ From the repository root, with Docker available:
 
 ```sh
 mkdir -p dist
-docker run --rm --memory=8g --memory-swap=8g --cpus=4 --pids-limit=512 -e RUN_TESTS=1 \
+docker run --rm --memory=5g --memory-swap=5g --cpus=2 --pids-limit=512 -e RUN_TESTS=1 -e BUILD_JOBS=2 \
   -v "$PWD:/repo:ro" -v "$PWD/dist:/output" ubuntu:24.04 \
   bash /repo/packaging/build-appimage.sh /output
 ```
@@ -140,8 +140,9 @@ image's own Python. This check passed locally for the built artifact.
 
 `RUN_TESTS=1` also runs Python and offscreen QML checks against that runtime.
 The GitHub workflow enables it, builds and uploads these artifacts for pull
-requests, main-branch pushes, version tags and manual dispatch. It does not publish a
-GitHub Release. Before publication, inspect the generated package inventory,
+requests, main-branch pushes, version tags and manual dispatch. Version tags also
+publish a GitHub Release after both smoke checks pass. See [the release procedure](RELEASING.md).
+Before publication, inspect the generated package inventory,
 license notices and source artifact. Bundle dependencies retain their own
 licenses; see [THIRD_PARTY.md](packaging/THIRD_PARTY.md). An MIT license for this
 repository does not relicense MPD, Qt or Quickshell.
@@ -151,6 +152,5 @@ repository does not relicense MPD, Qt or Quickshell.
 Automated checks do not prove a working systemd user session, physical audio
 output, compositor placement or scratchpad behavior on a fresh desktop. Verify
 those manually on the intended release environments. Broader desktop support,
-other architectures, automatic release publication and in-app update discovery
-are not implemented. Updates are explicit `--install` operations that preserve
-configuration and data.
+other architectures and in-app update discovery are not implemented. Updates
+use explicit `--install` operations that preserve configuration and data.

@@ -18,7 +18,7 @@ jobs:
       - name: Build and smoke test the AppImage
         run: |
           mkdir -p dist
-          docker run --rm --memory=8g --memory-swap=8g --cpus=4 --pids-limit=512 -e RUN_TESTS=1 \
+          docker run --rm --memory=5g --memory-swap=5g --cpus=2 --pids-limit=512 -e RUN_TESTS=1 -e BUILD_JOBS=2 \
             -v "$PWD:/repo:ro" -v "$PWD/dist:/output" ubuntu:24.04 \
             bash /repo/packaging/build-appimage.sh /output
       - name: Verify without installed Python, Quickshell or MPD
@@ -34,3 +34,25 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download the verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name quickshell-music-x86_64 --dir dist
+      - name: Package sources with the AppImage and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: bash packaging/publish-release.sh "$RELEASE_TAG" dist

@@ -8,6 +8,8 @@ work="$output/../work"
 mkdir -p "$work"
 export DEBIAN_FRONTEND=noninteractive
 export LANG=C.UTF-8
+build_jobs=${BUILD_JOBS:-4}
+[[ $build_jobs =~ ^[1-4]$ ]] || { echo 'BUILD_JOBS must be between 1 and 4' >&2; exit 1; }
 sed -i 's/Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
 apt-get update
 apt-get install -y --no-install-recommends build-essential cmake ninja-build git curl ca-certificates \
@@ -33,8 +35,8 @@ if [[ ! -x "$coreutils/src/mv" ]]; then
     printf '%s  %s\n' 7a0124327b398fd9eb1a6abde583389821422c744ffa10734b24f557610d3283 "$cache/coreutils-9.6.tar.xz" | sha256sum --check
     tar -xJf "$cache/coreutils-9.6.tar.xz" -C "$cache"
     (cd "$coreutils"; FORCE_UNSAFE_CONFIGURE=1 ./configure --disable-nls
-        make --jobs=4 -f Makefile -f "$repo/packaging/coreutils-prep.mk" generated
-        make --jobs=4 src/mv)
+        make --jobs="$build_jobs" -f Makefile -f "$repo/packaging/coreutils-prep.mk" generated
+        make --jobs="$build_jobs" src/mv)
 fi
 export PATH="$coreutils/src:$PATH"
 export PATH="$qt/bin:$PATH" LD_LIBRARY_PATH="$qt/lib"
@@ -53,7 +55,7 @@ done
 cmake -S "$work/quickshell" -B "$work/qs-build" -GNinja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$qt" -DCMAKE_INSTALL_PREFIX=/usr -DDISTRIBUTOR=QuickshellMusic \
     -DINSTALL_QML_PREFIX=lib/qt6/qml "${flags[@]}"
-cmake --build "$work/qs-build" --parallel 4
+cmake --build "$work/qs-build" --parallel "$build_jobs"
 if [[ ${RUN_TESTS:-0} == 1 ]]; then
     python3 -m unittest discover -s "$repo/tests" -v
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$qt/bin/qmltestrunner" -input "$repo/tests"
@@ -101,6 +103,10 @@ fetch https://raw.githubusercontent.com/ryanoasis/nerd-fonts/v3.3.0/patched-font
     "$app/usr/share/quickshell-music/font.ttf" c8af9dfd91f01293a7e0fa6f3481c2827042c853d2d5a71dbf5f012fdee6925f
 fetch https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
     "$work/linuxdeploy.AppImage" 36afdc02a991409fc418c110ecc23b1d0e89b792b437551d64a165c585efb0a1
+fetch https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 \
+    "$work/runtime-x86_64" 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
+# Keep the embedded runtime matched to the source revision in collect-notices.py.
+export LDAI_RUNTIME_FILE="$work/runtime-x86_64"
 chmod +x "$work/linuxdeploy.AppImage"
 cd "$work"
 "$work/linuxdeploy.AppImage" --appimage-extract >/dev/null

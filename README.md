@@ -21,8 +21,10 @@ the desktop's OpenGL/EGL graphics libraries and drivers.
 The managed MPD option needs PipeWire and a systemd user session. Waybar and
 Pyprland are optional. Other desktops and audio setups have not been verified.
 
-1. Obtain `Quickshell_Music-0.1.0-x86_64.AppImage` from the project's build
-   artifacts. No public release is published yet.
+1. Download `Quickshell_Music-0.1.0-x86_64.tar` and its checksum from
+   [GitHub Releases](https://github.com/Firstp1ck/quickshell-music/releases).
+   Verify the checksum and extract the archive. It includes the AppImage,
+   matching dependency sources and their checksums.
 2. Make it executable and open it:
 
    ```sh
