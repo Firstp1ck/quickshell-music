@@ -45,6 +45,7 @@ audio_output {{
 }}
 ''')
         self.env = dict(os.environ, HOME=str(self.home), MPD_MUSIC_DIR=str(self.root),
+                        XDG_DATA_HOME=str(self.home / "data"),
                         XDG_STATE_HOME=str(self.home / "state"), XDG_CONFIG_HOME=str(self.home / "settings"),
                         MPD_HOST="127.0.0.1", MPD_PORT=str(port))
         self.daemon = subprocess.Popen(["mpd", "--no-daemon", config], env=self.env,
@@ -66,7 +67,12 @@ audio_output {{
     def mpc(self, *args):
         return subprocess.check_output(["mpc", *args], text=True, timeout=5, env=self.env)
 
+    def install(self):
+        subprocess.run(["python3", SCRIPT.with_name("launcher.py"), "--install"], env=self.env,
+                       check=True, capture_output=True, timeout=4)
+
     def test_waybar_menu(self):
+        self.install()
         menu = ET.parse(CONFIG / "waybar/music_menu.xml")
         actions = self.module["menu-actions"]
         self.assertEqual({node.get("id") for node in menu.findall(".//object[@class='GtkMenuItem']")}, set(actions))
@@ -88,6 +94,7 @@ audio_output {{
             self.assertIn("single: " + flags[1], status)
 
     def test_waybar_scroll_volume(self):
+        self.install()
         for start, direction, expected in [(40, "up", 45), (40, "down", 35),
                                            (98, "up", 100), (2, "down", 0)]:
             with self.subTest(start=start, direction=direction):
@@ -97,6 +104,7 @@ audio_output {{
                 self.assertEqual(self.mpc("status", "%volume%").strip(), f"{expected}%")
 
     def test_volume_monitor(self):
+        self.install()
         monitor = subprocess.Popen(["python3", SCRIPT, "watch-volume"], env=self.env,
                                    stdout=subprocess.PIPE, text=True)
         self.addCleanup(monitor.stdout.close)
