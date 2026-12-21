@@ -122,8 +122,9 @@ audio_output {{
         expect(0)
         until(lambda d: d["volume"] == 0)
 
-    def panel(self, state="stop"):
-        panel = subprocess.Popen(["python3", SCRIPT, "panel"], env=self.env, stdin=subprocess.PIPE,
+    def panel(self, state="stop", trace=False):
+        script = CONFIG / "tests/trace_panel.py" if trace else SCRIPT
+        panel = subprocess.Popen(["python3", script, "panel"], env=self.env, stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE)
         self.addCleanup(panel.stdin.close)
         self.addCleanup(panel.stdout.close)
@@ -312,7 +313,7 @@ audio_output {{
         self.assertTrue(all(bar.poll() is None for bar in bars))
 
     def test_repeat_one(self):
-        data, send, until = self.panel()
+        data, send, until = self.panel(trace=True)
         file = self.files[0]
         send("one")
         send("start", file)

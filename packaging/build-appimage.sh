@@ -39,6 +39,9 @@ if [[ ! -x "$coreutils/src/mv" ]]; then
         make --jobs="$build_jobs" src/mv)
 fi
 export PATH="$coreutils/src:$PATH"
+if [[ ${RUN_TESTS:-0} == 1 ]]; then
+    python3 -m unittest discover -s "$repo/tests" -v
+fi
 export PATH="$qt/bin:$PATH" LD_LIBRARY_PATH="$qt/lib"
 if [[ ! -d "$work/quickshell/.git" ]]; then
     git clone --filter=blob:none https://github.com/quickshell-mirror/quickshell.git "$work/quickshell"
@@ -57,7 +60,6 @@ cmake -S "$work/quickshell" -B "$work/qs-build" -GNinja -DCMAKE_BUILD_TYPE=Relea
     -DINSTALL_QML_PREFIX=lib/qt6/qml "${flags[@]}"
 cmake --build "$work/qs-build" --parallel "$build_jobs"
 if [[ ${RUN_TESTS:-0} == 1 ]]; then
-    python3 -m unittest discover -s "$repo/tests" -v
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$qt/bin/qmltestrunner" -input "$repo/tests"
 fi
 app="$work/Quickshell_Music.AppDir"
