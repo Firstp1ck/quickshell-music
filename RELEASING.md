@@ -11,3 +11,5 @@ Releases use the version in `quickshell/music/version.py` and a matching `vX.Y.Z
 The workflow builds on two CPUs with 5 GiB of container memory, runs source tests and packaged smoke checks, then creates the release. `packaging/publish-release.sh` refuses to replace a published release and can resume an unpublished draft. The only trigger is `workflow_dispatch` on `main`, with the existing `release_tag` input. The workflow checks that this tag points to the dispatched main commit; PRs, pushes and tag creation never start builds. To retry an unpublished failed release, dispatch the workflow on `main` with the same tag, provided main still points at that release commit.
 
 The first release is `v0.1.0`. Source checks and headless smoke checks passed locally; manual desktop/audio limitations remain documented in its release notes.
+
+If a failed release requires a new main commit and no GitHub release or draft exists for its tag, use `bash scripts/release.sh vX.Y.Z --replace-unpublished-tag`. It checks release absence and replaces the tag with an exact remote lease before manually dispatching main. Never use this for a published version.
