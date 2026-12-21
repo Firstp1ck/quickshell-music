@@ -3,28 +3,28 @@
     "custom/music"
   ],
   "custom/music": {
-    "exec": "python3 \"$HOME/.config/quickshell/music/music.py\" bar",
+    "exec": "$HOME/.local/bin/quickshell-music --bar",
     "return-type": "json",
     "restart-interval": 3,
     "escape": true,
     "max-length": 34,
     "on-click": "pypr toggle music",
-    "on-click-middle": "mpc toggle",
-    "on-scroll-up": "mpc -q volume +5",
-    "on-scroll-down": "mpc -q volume -5",
+    "on-click-middle": "$HOME/.local/bin/quickshell-music --control toggle",
+    "on-scroll-up": "$HOME/.local/bin/quickshell-music --volume-step 5",
+    "on-scroll-down": "$HOME/.local/bin/quickshell-music --volume-step -5",
     "exec-on-event": false,
     "menu": "on-click-right",
     "menu-file": "$HOME/.config/waybar/music_menu.xml",
     "menu-actions": {
-      "toggle": "mpc toggle",
-      "prev": "mpc prev",
-      "next": "mpc next",
-      "stop": "mpc stop",
-      "random": "mpc random",
-      "repeat": "python3 \"$HOME/.config/quickshell/music/music.py\" repeat",
-      "one": "python3 \"$HOME/.config/quickshell/music/music.py\" one",
-      "off": "python3 \"$HOME/.config/quickshell/music/music.py\" off",
-      "update": "mpc update"
+      "toggle": "$HOME/.local/bin/quickshell-music --control toggle",
+      "prev": "$HOME/.local/bin/quickshell-music --control previous",
+      "next": "$HOME/.local/bin/quickshell-music --control next",
+      "stop": "$HOME/.local/bin/quickshell-music --control stop",
+      "random": "$HOME/.local/bin/quickshell-music --control random",
+      "repeat": "$HOME/.local/bin/quickshell-music --control repeat",
+      "one": "$HOME/.local/bin/quickshell-music --control one",
+      "off": "$HOME/.local/bin/quickshell-music --control off",
+      "update": "$HOME/.local/bin/quickshell-music --control update"
     }
   }
 }

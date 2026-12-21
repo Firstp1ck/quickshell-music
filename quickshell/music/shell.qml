@@ -17,7 +17,7 @@ FloatingWindow {
         parent: window.contentItem
         anchors.fill: parent
         onCommand: (action, arg) => backend.write(JSON.stringify([action, arg]) + "\n")
-        onDismiss: Quickshell.execDetached(["pypr", "hide", "music"])
+        onDismiss: Quickshell.execDetached(["python3", Quickshell.shellDir + "/launcher.py", "--hide-scratchpad"])
     }
 
     Process {

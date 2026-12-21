@@ -8,32 +8,76 @@ The desktop integrations target Linux with Hyprland. The supplied Hyprland rules
 use Lua configuration. The standalone player does not need Waybar or Pyprland,
 but other desktop environments have not been verified.
 
-All player modes need Quickshell, Qt Quick Controls, Python 3 and a local MPD.
-The interface uses JetBrainsMono Nerd Font for text and control icons.
-Waybar integration also needs mpc and Pyprland. The volume overlay needs
-Hyprland and Quickshell's Hyprland and Wayland modules.
+The x86-64 AppImage bundles Quickshell 0.3.2 with Qt 6.8.3, Python 3.12,
+MPD, the interface font and import helpers. It targets glibc 2.39 or newer.
+The host supplies OpenGL/EGL, DRM/GBM and graphics drivers. On Ubuntu these
+runtime libraries are `libgl1`, `libegl1`, `libopengl0`, `libdrm2` and `libgbm1`.
+Managed MPD requires the host's systemd user session and PipeWire server. The
+Waybar and Pyprland samples are optional. The volume overlay needs Hyprland.
 
-There is no pinned minimum-version matrix. Keep Quickshell compatible with the
-installed Qt libraries. The test suite is described in [DEVELOPMENT.md](DEVELOPMENT.md#validation).
+### Source installation
+
+Install Quickshell with matching Qt libraries, Qt Quick Controls, Python 3.11+
+with `tomllib`, MPD and JetBrainsMono Nerd Font through your distribution.
+From the repository root, run:
+
+```sh
+python3 quickshell/music/launcher.py
+```
+
+First-run setup can use an existing MPD or provision the installed `mpd` binary
+as a separate user service. Installation copies app resources into the per-user
+data directory, independently of the checkout. Run `python3
+quickshell/music/launcher.py --install` from an updated checkout to update them.
+Direct `qs -p quickshell/music` and `music.py` invocations retain their legacy
+`~/Musik`, port 6600 and environment defaults until a config file is present.
 
 ## MPD and volume
 
-The player connects to 127.0.0.1, using port 6600 unless `MPD_PORT` is set.
-Remote hosts, Unix sockets and MPD password authentication are not configurable
-in the player. mpc has its own connection settings, so keep Waybar's mpc commands
-pointing at the same local MPD as the player.
+Setup offers two modes:
 
-Set `MPD_MUSIC_DIR` to MPD's actual music directory if it is not `~/Musik`.
-Export it in the environment that starts each player or Waybar instance.
-`MPD_PORT` must likewise reach Waybar, Pyprland, the standalone launcher and
-the volume overlay. Changing an interactive terminal's environment does not
-reconfigure already-running desktop processes.
+- **Set up MPD for me** installs `quickshell-music-mpd.service` in your systemd
+  user configuration. It uses the bundled MPD, binds to 127.0.0.1 on port 6601
+  by default, and keeps its database, queue state and stickers under the app's
+  state directory. It starts at login and keeps playing when a window closes.
+  It does not enable system-wide services or change other MPD configurations.
+- **Use an existing MPD** verifies the selected host and port. The selected
+  music directory must map to the same local files and relative paths as that
+  MPD's library. Remote audio streaming, Unix sockets and MPD password
+  authentication are not supported. An unreachable server blocks completion.
 
-For independent music volume on PipeWire, use MPD's native `pipewire` output.
-On ALSA-only setups, use `mixer_type "software"` in the active `audio_output`
-block. The slider controls MPD's mixer across clients. A hardware mixer may also
-affect other apps. Without a mixer, volume controls show N/A and are disabled.
-Enable MPD's state file if volume should survive MPD restarts.
+Managed MPD uses native PipeWire output for independent music volume. For an
+existing ALSA-only MPD, use `mixer_type "software"` in its `audio_output` block.
+The slider controls MPD's mixer across clients. Without a mixer it shows N/A.
+A hardware mixer may also change other apps' volume.
+
+Check the managed service without opening the player:
+
+```sh
+systemctl --user status quickshell-music-mpd.service
+journalctl --user -u quickshell-music-mpd.service -n 50
+```
+
+## First-run settings
+
+Open `~/.local/bin/quickshell-music --setup` to review setup. A missing config
+opens it automatically. Cancel leaves setup incomplete; invalid config is
+reported and preserved. Back up an invalid config before repairing or removing
+it. Deleting the config does not delete listening history, playlists or MPD state.
+
+The single settings file is
+`${XDG_CONFIG_HOME:-~/.config}/quickshell-music/config.toml`. It stores completion,
+MPD mode/host/port, music and playlist directories, and the download-import choice
+and source folder. Setup starts with the XDG Music folder, falling back to an
+existing `~/Musik` or `~/Music`. `MPD_MUSIC_DIR` and `MPD_PORT` are read only before
+setup; a saved config takes precedence for every launcher mode and control.
+
+Reopen windows, Waybar's music process and the overlay after changing settings.
+For managed MPD, apply connection/library changes through setup so the service
+configuration changes with them. Editing only the TOML cannot reconfigure MPD.
+Changing managed settings restarts its MPD. If setup fails before saving, it
+restores the previous service configuration, activation state and stopped MPD
+database/queue files.
 
 ## Desktop integration
 
@@ -70,7 +114,7 @@ Add the startup handler from [hypr/music.lua](hypr/music.lua). For the current
 session, start the overlay once:
 
 ```sh
-qs -d -n -p "$HOME/.config/quickshell/music/volume.qml"
+"$HOME/.local/bin/quickshell-music" --overlay
 ```
 
 A change in MPD volume displays the percentage on the focused screen for three
@@ -79,18 +123,17 @@ from the player window, so closing the standalone player leaves it running.
 
 ## Configuration and storage
 
-| Setting or location | Default and effect |
+| Location | Contents |
 | --- | --- |
-| `MPD_MUSIC_DIR` | `~/Musik`, matching MPD's local music directory |
-| `MPD_PORT` | `6600`, the local MPD port |
-| Player installation | The supplied launcher and integration samples use `~/.config/quickshell/music` |
-| Playlists | `Playlists` inside the music root, as UTF-8 M3U8 files with relative paths |
-| History and stars | `$XDG_STATE_HOME/quickshell-music/library.sqlite3`, falling back to `~/.local/state/quickshell-music/library.sqlite3` |
-| Download import opt-in | `$XDG_CONFIG_HOME/quickshell-music/move-downloads`, falling back to `~/.config/quickshell-music/move-downloads` |
-
-The installation paths in the desktop samples are fixed to `~/.config` even
-when `XDG_CONFIG_HOME` differs. History and importer settings do honor their
-respective XDG variables.
+| `$XDG_CONFIG_HOME/quickshell-music/config.toml` | Shared settings; config home defaults to `~/.config` |
+| `$XDG_DATA_HOME/quickshell-music` | Installed AppImage or source app; data home defaults to `~/.local/share` |
+| `~/.local/bin/quickshell-music` | Installed launcher |
+| `$XDG_DATA_HOME/applications/quickshell-music.desktop` | Application menu entry |
+| Selected playlist folder | UTF-8 M3U8 playlists with paths relative to that folder |
+| `$XDG_STATE_HOME/quickshell-music/library.sqlite3` | History and favorites; state home defaults to `~/.local/state` |
+| `$XDG_STATE_HOME/quickshell-music/mpd` | Managed MPD config, database, queue state and stickers |
+| `$XDG_CONFIG_HOME/systemd/user/quickshell-music-mpd.service` | Managed MPD user unit |
+| `$XDG_CONFIG_HOME/quickshell-music/move-downloads` | Import activation baseline |
 
 A song earns a play after ten seconds of listening. Pauses preserve listened
 time; seeks do not credit skipped audio. Same-song repeats and external seeks
@@ -112,61 +155,99 @@ streams cannot be saved by the player.
 
 ## Optional Downloads import
 
-Enabling this feature **moves files out of `~/Downloads`** into the music root's
-`Downloads` folder. Imported titles become visible to MPD clients. It needs
-GNU mv supporting `--update=none-fail`, fuser and ffprobe.
+Enabling import **moves new completed audio files out of the selected Downloads
+folder** into the music root's `Downloads` folder. Imported titles become
+visible to MPD clients. Enable or disable it through setup. Source installs need
+GNU mv supporting `--update=none-fail`, fuser and ffprobe; the AppImage includes
+these helpers.
 
-With the same music-directory environment used by the player, run once:
+Existing audio files are excluded at activation, including after renaming. A new
+baseline is taken when re-enabling import or changing its source folder. New
+files must stay unchanged across two scans, be closed and pass an audio probe.
+Hidden files, symlinks, subfolders and common partial downloads are skipped.
+Name collisions receive numbered suffixes. Successful moves leave no copy or
+link in the inbox. Disabling import does not move imported files back.
 
-```sh
-python3 "$HOME/.config/quickshell/music/music.py" enable-downloads
-```
-
-Existing audio files are excluded at activation, including after renaming.
-New files must stay unchanged across two scans, be closed and pass an audio
-probe. Hidden files, symlinks, subfolders and common partial downloads are
-skipped. Name collisions receive numbered suffixes. Successful moves leave no
-copy or link in the original inbox.
-
-To stop future imports, remove the opt-in file listed above. This does not move
-previously imported files back. Re-enabling takes a new baseline of existing
-files; remove the old opt-in file first if intentionally resetting it.
+The saved `downloads.enabled` choice takes precedence over the old marker-only
+opt-in. For legacy installations without TOML settings, the existing
+`music.py enable-downloads` command and removing its marker still work.
 
 ## Updates and removal
 
-The quick-start copy commands preserve existing files and therefore do not
-upgrade an older installation. Back up the installed player directory before
-updating if it contains local changes. Stop its windows and overlay, and pause
-Waybar's music processes using your desktop's normal controls. From the updated
-repository, replace the installed app files:
+Close the windows and overlay and pause Waybar's music process before updating.
+Run the newer AppImage with `--install` to replace the stable installed copy:
 
 ```sh
-cp -R quickshell/music/. "$HOME/.config/quickshell/music/"
+./Quickshell_Music-0.1.0-x86_64.AppImage --appimage-extract-and-run --install
 ```
 
-Reinstall the icon and desktop entry if they changed, and compare integration
-samples with your merged settings. Restart the player, overlay and Waybar.
-User history and playlists are stored separately from the installed app files.
-Do not replace those with repository content.
+Configuration, history, playlists and MPD state remain separate. A running MPD
+continues using its previous runtime until restarted. To use the updated runtime:
 
-To remove the app, stop its instances and remove its installed directory,
-desktop entry, icon and music-specific desktop integration. Remove the download
-opt-in to disable imports. Keep history and playlists unless intentionally
-removing that data too. No uninstaller is supplied.
+```sh
+systemctl --user restart quickshell-music-mpd.service
+```
+
+Restart the player, overlay and Waybar afterward. Keep a previous AppImage if
+you want to roll back the runtime. Reinstall that version with `--install` and
+restart the service; avoid downgrading across a future incompatible config
+schema without following that release's migration notes.
+
+Remove the installed app and managed service with:
+
+```sh
+"$HOME/.local/bin/quickshell-music" --uninstall
+```
+
+This stops and disables only the app's managed MPD, removes installed app files,
+its command and menu entry, and preserves config, history, music, playlists and
+MPD state. Remove any desktop snippets you merged separately. Retained config
+still points at the old MPD; reinstall the app or rerun setup before playing.
+
+For backups, close player and bar processes before copying history. Stop managed
+MPD before copying its state directory. Back up the settings file, history,
+playlists and music separately from the replaceable AppImage. Restore each to
+its configured location before restarting the corresponding processes.
+
+### Interrupted managed setup
+
+An interrupted process can leave a `.setup-backup-*` directory under the managed
+MPD state directory. Setup refuses another managed change while it is present.
+Keep a copy of the entire MPD directory before manual recovery, then stop
+`quickshell-music-mpd.service`.
+
+The backup contains the previous database, state and stickers files when they
+existed. `recovery.json` records the prior `mpd.conf`, user-unit text, enabled and
+running flags, and files that were absent. Restore those recorded versions and
+the corresponding saved data before reloading systemd and restoring the prior
+activation state. Do not restore an old database over a running MPD. Retain the
+backup until the previous library and queue work again, then move it out of the
+MPD directory before retrying setup.
+
+If the TOML save completed and only backup cleanup failed, the new configuration
+and service are already active. Check them before deciding to restore anything;
+the recovery directory can be retained elsewhere instead.
 
 ## Troubleshooting
 
-- **Connecting to MPD:** check that MPD is running locally and `mpc stats`
-  reaches the intended instance. Check `MPD_PORT` in every launch environment.
-- **Empty library:** check MPD's indexed library and music directory, then use
-  the player's refresh button. The player does not import arbitrary folders
-  into MPD automatically.
-- **Missing icons:** install JetBrainsMono Nerd Font and restart the player.
-- **N/A volume:** configure a usable MPD mixer before retrying.
-- **Downloads stay in place:** check opt-in, dependencies, completion and file
-  exclusions above. Files present at activation are intentionally left alone.
-- **Quickshell reports a Qt build mismatch:** resolve the Quickshell/Qt package
-  mismatch before relying on the app's behavior.
+- **Setup fails:** run `quickshell-music --diagnose`. Check the selected folder,
+  host and port. A busy managed port requires another port or existing-MPD mode.
+- **No systemd user session or PipeWire:** choose an existing MPD configured for
+  the available audio system. Setup does not install system packages.
+- **Empty library:** check MPD's music directory, permissions and indexed files,
+  then request a refresh. Managed MPD scans the selected folder during setup.
+- **N/A volume:** configure a usable MPD mixer.
+- **Downloads stay in place:** check opt-in, dependencies and exclusions above.
+  Files present at activation are intentionally left alone.
+- **Invalid config:** preserve a copy before editing it. Unknown schema versions
+  are refused; setup never silently replaces invalid settings.
+- **AppImage cannot mount:** use `--appimage-extract-and-run`, as the installed
+  launcher and service do. This does not require FUSE.
+- **Source Quickshell reports a Qt build mismatch:** rebuild Quickshell against
+  the installed Qt or use the bundled runtime.
+- **Unrelated installation file:** setup refuses to replace an existing command,
+  menu entry or icon it cannot identify. Move that file aside yourself after
+  reviewing it, then retry. Do not overwrite desktop configurations wholesale.
 
 The Waybar `.NSFW` path-component filter hides only the bar label and tooltip.
 It does not hide songs in the player or restrict other MPD clients.

@@ -1,5 +1,5 @@
 hl.on("hyprland.start", function()
-    hl.exec_cmd('qs -n -p "$HOME/.config/quickshell/music/volume.qml"')
+    hl.exec_cmd('"$HOME/.local/bin/quickshell-music" --overlay')
 end)
 
 hl.window_rule({

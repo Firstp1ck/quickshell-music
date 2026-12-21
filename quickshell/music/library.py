@@ -4,7 +4,10 @@ import os
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+from settings import load
 
 SCAN_SECONDS = 3
 AUDIO = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav",
@@ -47,15 +50,18 @@ def move_download(source, stamp, target):
 
 
 class Downloads:
-    def __init__(self, root):
+    def __init__(self, root, settings=None):
+        self.root = root
         config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
         self.marker = config / "quickshell-music/move-downloads"
-        self.source = Path.home() / "Downloads"
+        settings = settings or load()
+        self.enabled = settings.downloads_enabled if settings is not None else None
+        self.source = Path(settings.downloads_directory) if settings is not None else Path.home() / "Downloads"
         self.target = root / "Downloads"
         self.seen = {}
         self.rejected = {}
 
-    def enable(self):
+    def enable(self, replace=False):
         # Remember pre-existing files even if their timestamps or tags change.
         existing = {}
         if self.source.is_dir() and not self.source.is_symlink():
@@ -64,16 +70,43 @@ class Downloads:
                     info = path.lstat()
                     existing[path.name] = [info.st_dev, info.st_ino]
         self.marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with self.marker.open("x") as stream:
-            json.dump(existing, stream)
+        baseline = dict(version=2, source_directory=str(self.source.resolve()), files=existing)
+        if not replace:
+            with self.marker.open("x") as stream:
+                json.dump(baseline, stream)
+        else:
+            fd, name = tempfile.mkstemp(dir=self.marker.parent)
+            try:
+                with os.fdopen(fd, "w") as stream:
+                    json.dump(baseline, stream)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(name, self.marker)
+            finally:
+                Path(name).unlink(missing_ok=True)
 
     def poll(self):
-        if not self.marker.is_file() or not self.source.is_dir() or self.source.is_symlink():
+        current = load()
+        if current is not None:
+            if not current.downloads_enabled or Path(current.music_directory) != self.root:
+                self.seen.clear()
+                return False
+            self.enabled = True
+            self.source = Path(current.downloads_directory)
+        elif self.enabled is not None:
+            # A configured app must stop importing when its setup file disappears.
+            self.seen.clear()
+            return False
+        if self.enabled is False or not self.marker.is_file() or not self.source.is_dir() or self.source.is_symlink():
             self.seen.clear()
             return False
         existing = json.loads(self.marker.read_text())
         if not isinstance(existing, dict):
             raise ValueError("Invalid move-downloads baseline")
+        if existing.get("version") == 2:
+            if existing.get("source_directory") != str(self.source.resolve()):
+                raise ValueError("Download folder changed; reopen setup to capture a new baseline")
+            existing = existing["files"]
         baseline = {tuple(identity) for identity in existing.values()}
         previous, self.seen = self.seen, {}
         for path in self.source.iterdir():

@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+APPDIR=${APPDIR:-$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)}
+export APPDIR
+export QUICKSHELL_MUSIC_HOST_PATH="${QUICKSHELL_MUSIC_HOST_PATH:-$PATH}"
+export QUICKSHELL_MUSIC_HOST_LD_LIBRARY_PATH="${QUICKSHELL_MUSIC_HOST_LD_LIBRARY_PATH-${LD_LIBRARY_PATH:-}}"
+export PATH="$APPDIR/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PYTHONHOME="$APPDIR/usr"
+export PYTHONNOUSERSITE=1
+export FONTCONFIG_FILE="$APPDIR/usr/etc/fonts/fonts.conf"
+unset PYTHONPATH
+export QT_PLUGIN_PATH="$APPDIR/usr/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$APPDIR/usr/plugins/platforms"
+export QML_IMPORT_PATH="$APPDIR/usr/qml"
+export QML2_IMPORT_PATH="$APPDIR/usr/qml"
+export QUICKSHELL_MUSIC_MPD="$APPDIR/usr/bin/mpd"
+export PIPEWIRE_MODULE_DIR="$APPDIR/usr/lib/pipewire-0.3"
+export SPA_PLUGIN_DIR="$APPDIR/usr/lib/spa-0.2"
+export PIPEWIRE_CONFIG_DIR="$APPDIR/usr/share/pipewire"
+exec "$APPDIR/usr/bin/python3" "$APPDIR/usr/share/quickshell-music/launcher.py" "$@"

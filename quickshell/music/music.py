@@ -10,46 +10,17 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from dataclasses import replace
+from settings import runtime, load as load_settings, save as save_settings, config_path
+from mpd import Connection, quote
 from history import History
 from library import Downloads, Library, SCAN_SECONDS
 
-MUSIC = Path(os.environ.get("MPD_MUSIC_DIR", Path.home() / "Musik")).expanduser()
-PLAYLISTS = MUSIC / "Playlists"
+SETTINGS = runtime()
+MUSIC = Path(SETTINGS.music_directory)
+PLAYLISTS = Path(SETTINGS.playlist_directory)
 MODES = {"off": (0, 0), "repeat": (1, 0), "one": (1, 1)}
 
-
-def quote(value):
-    text = str(value)
-    if any(c in text for c in "\r\n\0"):
-        raise ValueError("Invalid character in MPD argument")
-    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
-
-
-class Connection:
-    def __init__(self):
-        self.sock = socket.create_connection(("127.0.0.1", int(os.getenv("MPD_PORT", 6600))), 4)
-        self.reader = self.sock.makefile("r", encoding="utf-8", errors="replace")
-        if not self.reader.readline().startswith("OK MPD "):
-            raise ConnectionError("No MPD greeting")
-
-    def send(self, command, *args):
-        line = " ".join([command, *map(quote, args)])
-        self.sock.sendall((line + "\n").encode())
-
-    def response(self):
-        result = []
-        for line in self.reader:
-            if line == "OK\n":
-                return result
-            if line.startswith("ACK "):
-                raise ValueError(line.split("}", 1)[-1].strip())
-            key, _, value = line.rstrip("\n").partition(": ")
-            result.append((key.lower(), value))
-        raise ConnectionError("MPD disconnected")
-
-    def call(self, command, *args):
-        self.send(command, *args)
-        return self.response()
 
 
 def tracks(fields):
@@ -83,10 +54,10 @@ def save(name, queue):
     target = playlist_path(name)
     if not queue or any(not t["file"] for t in queue):
         raise ValueError("Queue local tracks before saving. Remove any streams first.")
-    PLAYLISTS.mkdir(exist_ok=True)
+    PLAYLISTS.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=PLAYLISTS) as temp:
         staged = Path(temp) / "playlist"
-        staged.write_text("#EXTM3U\n" + "".join("../" + t["file"] + "\n" for t in queue),
+        staged.write_text("#EXTM3U\n" + "".join(os.path.relpath(MUSIC / t["file"], PLAYLISTS) + "\n" for t in queue),
                           encoding="utf-8")
         try:
             os.link(staged, target)
@@ -96,8 +67,16 @@ def save(name, queue):
 
 def playlist_files(name):
     entries = playlist_path(name).read_text(encoding="utf-8-sig").splitlines()
-    return [os.path.normpath("Playlists/" + line) for line in entries
-            if line and not line.startswith("#")]
+    files = []
+    for line in entries:
+        if not line or line.startswith("#"):
+            continue
+        path = Path(os.path.abspath(PLAYLISTS / line))
+        try:
+            files.append(str(path.relative_to(MUSIC)))
+        except ValueError:
+            raise ValueError("Playlist contains a track outside the music directory") from None
+    return files
 
 
 def playlist_catalog():
@@ -346,7 +325,16 @@ def watch(mpd, bar, worker):
 if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "enable-downloads":
-        Downloads(MUSIC).enable()
+        settings = load_settings()
+        expected = config_path().read_bytes() if settings is not None else None
+        downloads = Downloads(MUSIC)
+        downloads.enable()
+        if settings is not None:
+            try:
+                save_settings(replace(settings, downloads_enabled=True), expected)
+            except Exception:
+                downloads.marker.unlink()
+                raise
         sys.exit(0)
     try:
         client = Connection()
