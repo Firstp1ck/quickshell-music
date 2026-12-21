@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Quickshell Music
+Comment=Search and play your MPD music library
+Exec=quickshell-music
+Icon=quickshell-music
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=quickshell.music.window

@@ -4,10 +4,10 @@
 
 ## Working on the player
 
-The application runs directly from its QML and Python files. The repository has
-no package manifest, lockfile, build step or installer. Launching against a real
-MPD can change playback, queues, playlists and local history. Use an isolated
-MPD and temporary home for automated checks.
+Source development runs directly from QML and Python. The AppImage recipe builds
+Quickshell against a matching Qt SDK and bundles the runtime. Launching against
+a real MPD can change queues, playlists and local history. Use isolated MPD and
+XDG directories for automated checks.
 
 ## Components
 
@@ -17,7 +17,11 @@ MPD and temporary home for automated checks.
 | `quickshell/music/shell.qml` | Pyprland window and Python backend lifecycle |
 | `quickshell/music/window.qml` | Standalone window and Python backend lifecycle |
 | `quickshell/music/volume.qml`, `VolumeOverlay.qml` | MPD volume monitor and Hyprland overlay |
-| `quickshell/music/music.py` | Local MPD connection, controls, playlist operations and streamed state |
+| `quickshell/music/music.py`, `mpd.py` | MPD protocol, controls, playlists and streamed state |
+| `quickshell/music/settings.py` | Validated shared TOML configuration and atomic compare-and-save |
+| `quickshell/music/launcher.py`, `setup.qml`, `SetupView.qml` | Launch modes and first-run setup |
+| `quickshell/music/deployment.py` | Per-user app installation and managed MPD service lifecycle |
+| `packaging/`, `.github/workflows/appimage.yml` | AppDir recipe, notices, smoke checks and CI artifact |
 | `quickshell/music/history.py` | Shared SQLite history, favorites and listening-time accounting |
 | `quickshell/music/library.py` | Music-tree discovery and opt-in completed-download import |
 | `waybar/`, `pypr/`, `hypr/`, `desktop/` | User integration samples |
@@ -75,28 +79,78 @@ The [README images](docs/images) render the real `Player.qml` component with
 fictional demo records under Qt's offscreen platform. They show interface
 states, not a connection to a live music collection or compositor behavior.
 
-## Work needed for wider use
+## Setup and persistence contract
 
-These are proposed changes, not existing features:
+The launcher opens setup when `config.toml` is missing or incomplete. Setup's
+Python process owns config writes and service operations; QML only sends the
+form and renders progress or errors. The launcher waits for setup exit code 10
+before opening the chosen player mode. This keeps the original AppImage mount
+alive until the wizard's backend exits.
 
-1. Add one install/update/uninstall entry point with an explicit file list.
-   Install app resources independently of the Git checkout, preserve user data,
-   and generate integration snippets without replacing users' desktop configs.
-2. Centralize user settings. Make the music, playlists and downloads directories
-   configurable, honor XDG installation paths, and use one MPD connection
-   configuration across Python and mpc commands. Preserve current settings
-   during adoption rather than silently redirecting an existing library.
-3. Keep standalone playback as the basic install and offer Waybar, Pyprland,
-   Hyprland window rules, overlay and download import as separate opt-ins.
-   A shared window/backend component could remove duplicated lifecycle code
-   from the two window entry points if that code changes further.
-4. Add dependency diagnostics, a tested runtime-version matrix and CI for the
-   existing isolated checks. Test installation from an arbitrary checkout path
-   and with a clean home, including upgrades that preserve history and playlists.
-5. Decide how other users receive the app, including repository access, a
-   distribution license and a release/version scheme. No `LICENSE`, packaged
-   release workflow or repository CI configuration is present today.
+The first save validates the music directory and verifies MPD. Managed mode
+requires an installed stable executable. MPD runs as a separate systemd user
+service with its own config/state, independent of player windows. Existing
+services are not adopted or overwritten. A failed managed reconfiguration
+restores previous service files and activation state. Config writes compare the
+original bytes under a lock so a concurrent edit is preserved.
 
-Keep app resources together. The current Python modules already separate MPD,
-history and file discovery; a new framework or service split is not required
-for these adoption changes.
+TOML settings take precedence once present. Without TOML, direct Python/QML
+source invocations keep legacy defaults and environment support. Playlists use
+paths relative to their configured directory. History keeps its original XDG
+state path and schema. Download baselines record the source directory and
+exclude files present at activation; legacy baselines remain readable.
+
+## Build an AppImage
+
+The supported recipe runs in Ubuntu 24.04 and produces x86-64 output targeting
+glibc 2.39+. It pins Quickshell 0.3.2 by commit, Qt 6.8.3, aqtinstall 3.3.0, the
+font checksum, GNU coreutils 9.6 source checksum and linuxdeploy checksum.
+Ubuntu package revisions are recorded in the artifact inventory, including
+compiled header dependencies. Apt repositories track security updates,
+so rebuilds are not guaranteed byte-identical. Treat checksum mismatches as a
+runtime update requiring review, never silently remove verification.
+
+From the repository root, with Docker available:
+
+```sh
+mkdir -p dist
+docker run --rm --memory=8g --memory-swap=8g --cpus=4 --pids-limit=512 -e RUN_TESTS=1 \
+  -v "$PWD:/repo:ro" -v "$PWD/dist:/output" ubuntu:24.04 \
+  bash /repo/packaging/build-appimage.sh /output
+```
+
+The container installs build dependencies internally; it does not install host
+packages. The recipe builds Quickshell with the Qt SDK it later bundles. Keep
+those versions together because Quickshell uses private Qt interfaces.
+AppRun sets the packaged Python, Qt, QML, font and PipeWire client paths.
+Host helpers run with their native environment so Pyprland's interpreter and
+systemd commands do not inherit bundled Python or library paths.
+
+Output includes a versioned AppImage and corresponding-source tar, each with a
+SHA-256 checksum. The smoke check loads the setup component offscreen, starts
+bundled MPD with silent output under a temporary home, saves setup, reloads
+settings and verifies opt-in download import. It does not change host services. Use
+`python3 packaging/smoke.py /absolute/path/to.AppImage`
+to repeat that check.
+
+The workflow also runs `packaging/verify-clean-runtime.sh` in a fresh Ubuntu
+24.04 container. It installs only graphics runtime libraries, verifies that
+Python, Quickshell and MPD are absent, then runs the same smoke check with the
+image's own Python. This check passed locally for the built artifact.
+
+`RUN_TESTS=1` also runs Python and offscreen QML checks against that runtime.
+The GitHub workflow enables it, builds and uploads these artifacts for pull
+requests, main-branch pushes, version tags and manual dispatch. It does not publish a
+GitHub Release. Before publication, inspect the generated package inventory,
+license notices and source artifact. Bundle dependencies retain their own
+licenses; see [THIRD_PARTY.md](packaging/THIRD_PARTY.md). An MIT license for this
+repository does not relicense MPD, Qt or Quickshell.
+
+## Remaining compatibility checks
+
+Automated checks do not prove a working systemd user session, physical audio
+output, compositor placement or scratchpad behavior on a fresh desktop. Verify
+those manually on the intended release environments. Broader desktop support,
+other architectures, automatic release publication and in-app update discovery
+are not implemented. Updates are explicit `--install` operations that preserve
+configuration and data.

@@ -6,62 +6,60 @@ Search your local MPD library, control music volume, browse playlists and return
 to recently played tracks from a floating player. Open it on its own or add it
 to a Hyprland desktop through Waybar and Pyprland.
 
-Installation is manual. The supplied desktop integrations target Hyprland with
-Lua configuration; other desktops have not been verified.
+The AppImage includes Quickshell, Qt, Python, MPD and the interface font. First-run
+setup can create a separate MPD user service or connect to an existing MPD.
+The desktop integration samples target Hyprland with Lua configuration.
 
 **[Quick start](#quick-start)** · [Controls](#controls) · [Advanced setup](TECHNICAL.md) · [Development](DEVELOPMENT.md)
 
 ## Quick start
 
-### Install and open the standalone player
+### Open the AppImage
 
-You need Quickshell, Qt Quick Controls, Python 3, a running local MPD and
-JetBrainsMono Nerd Font. Waybar and Pyprland are optional for this launch path.
-Install those prerequisites through your normal system setup first.
+You need x86-64 Linux with glibc 2.39 or newer, a graphical Wayland session and
+the desktop's OpenGL/EGL graphics libraries and drivers.
+The managed MPD option needs PipeWire and a systemd user session. Waybar and
+Pyprland are optional. Other desktops and audio setups have not been verified.
 
-1. Check that MPD has indexed your music. If mpc is available, run `mpc stats`.
-   The player expects MPD at 127.0.0.1 on port 6600 and a music directory of
-   `~/Musik`. If yours differs, set `MPD_MUSIC_DIR` to the same absolute path
-   used by MPD, and `MPD_PORT` for a different local port, before launching.
-   See [MPD configuration](TECHNICAL.md#mpd-and-volume) for launch environments
-   and connection limits.
-2. From this repository's root, copy the player into place:
+1. Obtain `Quickshell_Music-0.1.0-x86_64.AppImage` from the project's build
+   artifacts. No public release is published yet.
+2. Make it executable and open it:
 
    ```sh
-   mkdir -p "$HOME/.config/quickshell"
-   cp -Rn quickshell/music "$HOME/.config/quickshell/"
+   chmod +x Quickshell_Music-0.1.0-x86_64.AppImage
+   ./Quickshell_Music-0.1.0-x86_64.AppImage --appimage-extract-and-run
    ```
 
-   This leaves existing files untouched. If the player is already installed,
-   use the [update instructions](TECHNICAL.md#updates-and-removal) instead.
-3. Open the player:
+3. Choose your music folder. Select **Set up MPD for me** to install a separate
+   MPD user service without sudo, or **Use an existing MPD** and enter its host
+   and port. An existing MPD must already index the selected local music folder.
+4. Choose **Install and start MPD** or **Finish setup**. Setup checks the
+   connection, saves your choices and opens the player. A managed MPD starts at
+   login and keeps playing when the window closes. It leaves other MPD services
+   alone.
 
-   ```sh
-   "$HOME/.config/quickshell/music/launch-window.sh"
-   ```
+Setup normally installs a stable per-user copy and an application menu entry.
+You can then open **Quickshell Music** from your launcher or run
+`~/.local/bin/quickshell-music`. Existing-MPD users can uncheck installation and
+run the downloaded AppImage directly.
 
-   You should see the **Library**, **Queue**, **Playlists** and **Last played**
-   tabs. The library lists the tracks indexed by MPD.
+Settings live in `~/.config/quickshell-music/config.toml`, honoring
+`XDG_CONFIG_HOME`. Run `quickshell-music --setup` to reopen setup. Removing
+that config requests setup again; it does not remove music, playlists or history.
+Downloads import stays off unless you explicitly enable it. Enabling it moves
+new completed audio files out of your selected Downloads folder.
 
-To open **Music** from your application launcher too, install its menu entry
-and icon. These commands also preserve existing files:
+![First-run setup with a music folder and bundled MPD user service selected](docs/images/setup.png)
 
-```sh
-mkdir -p "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/scalable/apps"
-cp -n desktop/quickshell-music.desktop "$HOME/.local/share/applications/"
-cp -n quickshell/music/icon.svg "$HOME/.local/share/icons/hicolor/scalable/apps/quickshell-music.svg"
-```
+For a source installation, see [advanced setup](TECHNICAL.md#source-installation).
 
 ### Open from Waybar instead
 
 Follow the [Waybar and scratchpad setup](TECHNICAL.md#waybar-and-the-scratchpad)
-to merge the supplied samples into your desktop configuration. Left-click the
-Waybar music title to show or hide the player. This path needs Waybar, mpc and
-Pyprland in addition to the player prerequisites.
-
-The optional [volume overlay](TECHNICAL.md#volume-overlay) shows the percentage
-on the focused screen for three seconds after an MPD volume change, even while
-the player is hidden.
+to merge the supplied samples into your desktop configuration. This path needs
+Waybar and Pyprland. Left-click the Waybar music title to show or hide the player.
+The optional [volume overlay](TECHNICAL.md#volume-overlay) shows MPD's volume on
+the focused screen for three seconds, even while the player is hidden.
 
 ### Play your first track
 
@@ -143,8 +141,8 @@ if your collection uses symlinks.
 ### Optional Downloads import
 
 The importer is off until enabled. It **moves newly completed audio files out
-of `~/Downloads`** into the music root's `Downloads` folder. There is no copy
-left in the inbox. Existing files at activation are excluded, including after
+of your selected Downloads folder** into the music root's `Downloads` folder.
+There is no copy left in the inbox. Existing files at activation are excluded, including after
 renaming. Imported titles are visible to MPD clients.
 
 Read the [requirements, exclusions and disable instructions](TECHNICAL.md#optional-downloads-import)
@@ -157,7 +155,12 @@ the bar label and tooltip; the player and other MPD clients can still see them.
 
 See the [user reference](TECHNICAL.md) for full desktop setup, volume mixers,
 storage, updates, removal and troubleshooting. The [development guide](DEVELOPMENT.md)
-contains contributor instructions and the work proposed for wider distribution.
+contains contributor and packaging instructions.
 
 [Report a bug](https://github.com/Firstp1ck/quickshell-music/issues) with your
 launch method, relevant versions and the steps that reproduce it.
+
+## License
+
+Quickshell Music is [MIT licensed](LICENSE). Bundled runtime components retain
+their own licenses; see the [runtime notices](packaging/THIRD_PARTY.md).
