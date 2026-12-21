@@ -139,9 +139,10 @@ Python, Quickshell and MPD are absent, then runs the same smoke check with the
 image's own Python. This check passed locally for the built artifact.
 
 `RUN_TESTS=1` also runs Python and offscreen QML checks against that runtime.
-The GitHub workflow enables it, builds and uploads these artifacts for pull
-requests, main-branch pushes, version tags and manual dispatch. Version tags also
-publish a GitHub Release after both smoke checks pass. See [the release procedure](RELEASING.md).
+The GitHub workflow enables it and runs only when manually dispatched on `main`.
+It verifies the supplied release tag matches that main commit, then builds,
+checks and publishes the source-inclusive release bundle. PRs, pushes and tags
+do not trigger builds. See [the release procedure](RELEASING.md).
 Before publication, inspect the generated package inventory,
 license notices and source artifact. Bundle dependencies retain their own
 licenses; see [THIRD_PARTY.md](packaging/THIRD_PARTY.md). An MIT license for this

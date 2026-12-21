@@ -15,3 +15,4 @@ fi
 test "$(gh api "repos/{owner}/{repo}/releases" --jq "map(select(.tag_name == \"$tag\")) | length")" -eq 0
 git tag -a "$tag" -m "Quickshell Music $version"
 git push origin "refs/tags/$tag"
+gh workflow run appimage.yml --ref main -f "release_tag=$tag"

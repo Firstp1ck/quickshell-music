@@ -1,20 +1,30 @@
 name: AppImage
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
+    inputs:
+      release_tag:
+        description: Existing version tag to publish from main
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Verify the release tag matches main
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          version=$(PYTHONPATH=quickshell/music python3 -c 'from version import __version__; print(__version__)')
+          test "$RELEASE_TAG" = "v$version"
+          git fetch origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          test "$(git rev-parse "$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
       - name: Build and smoke test the AppImage
         run: |
           mkdir -p dist
@@ -36,7 +46,7 @@ jobs:
           retention-days: 14
           compression-level: 0
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -54,5 +64,5 @@ jobs:
       - name: Package sources with the AppImage and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: bash packaging/publish-release.sh "$RELEASE_TAG" dist
