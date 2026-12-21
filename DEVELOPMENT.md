@@ -52,7 +52,7 @@ From the repository root:
 python3 -m unittest discover -s tests -v
 ```
 
-The tests need Python 3.11 or newer for `tomllib`, MPD, mpc, ffprobe, fuser
+The tests need Python 3.11 or newer for `tomllib`, Git, MPD, mpc, ffprobe, fuser
 and GNU mv with `--update=none-fail`. They use temporary homes, generated WAV
 tracks and private MPD instances with silent output, so they do not use the
 normal playback queue or music library.

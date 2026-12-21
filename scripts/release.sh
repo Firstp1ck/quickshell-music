@@ -8,7 +8,11 @@ test -f "releases/$tag.md"
 [[ -z $(git status --porcelain) ]] || { echo 'Commit changes before releasing' >&2; exit 1; }
 git fetch origin main --tags
 [[ $(git rev-parse HEAD) == "$(git rev-parse origin/main)" ]] || { echo 'Release the current origin/main commit' >&2; exit 1; }
-test "$(gh api "repos/{owner}/{repo}/releases" --jq "map(select(.tag_name == \"$tag\")) | length")" -eq 0
+release_state=$(gh api --paginate "repos/{owner}/{repo}/releases" --jq ".[] | select(.tag_name == \"$tag\") | .draft")
+case $release_state in
+    ''|true) ;;
+    *) echo 'Never replace a published release tag' >&2; exit 1 ;;
+esac
 if git show-ref --verify --quiet "refs/tags/$tag"; then
     [[ ${2:-} == --replace-unpublished-tag ]] || { echo 'Tag already exists; inspect its workflow instead of moving it' >&2; exit 1; }
     old_tag=$(git rev-parse "refs/tags/$tag")

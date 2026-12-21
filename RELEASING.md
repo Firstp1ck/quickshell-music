@@ -12,4 +12,4 @@ The workflow builds on two CPUs with 5 GiB of container memory, runs source test
 
 The first release is `v0.1.0`. Source checks and headless smoke checks passed locally; manual desktop/audio limitations remain documented in its release notes.
 
-If a failed release requires a new main commit and no GitHub release or draft exists for its tag, use `bash scripts/release.sh vX.Y.Z --replace-unpublished-tag`. It checks release absence and replaces the tag with an exact remote lease before manually dispatching main. Never use this for a published version.
+If a failed release requires a new main commit, use `bash scripts/release.sh vX.Y.Z --replace-unpublished-tag`. It refuses published releases and replaces the unpublished tag with an exact remote lease before manually dispatching main. An existing draft and its notes stay in place until publication. Never use this for a published version.
