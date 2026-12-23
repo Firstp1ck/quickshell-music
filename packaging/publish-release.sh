@@ -14,20 +14,23 @@ cd "$dist"
 sha256sum --check "$image.sha256" "$sources.sha256"
 tar -cf "$bundle" "$image" "$image.sha256" "$sources" "$sources.sha256"
 sha256sum "$bundle" > "$bundle.sha256"
+assets=("$image" "$image.sha256" "$bundle" "$bundle.sha256")
 # Fail before uploading rather than exceed GitHub's per-asset limit.
 [[ $(stat -c %s "$bundle") -lt 2147483648 ]]
 existing=$(gh api 'repos/{owner}/{repo}/releases' --jq ".[] | select(.tag_name == \"$tag\") | .draft")
 if [[ -n $existing ]]; then
     [[ $existing == true ]] || { echo 'Refusing to replace a published release' >&2; exit 1; }
-    gh release upload "$tag" "$bundle" "$bundle.sha256" --clobber
+    gh release upload "$tag" "${assets[@]}" --clobber
 else
-    gh release create "$tag" "$bundle" "$bundle.sha256" --verify-tag --draft \
+    gh release create "$tag" "${assets[@]}" --verify-tag --draft \
         --title "Quickshell Music $version" --notes-file "$notes"
 fi
-RELEASE_BUNDLE="$bundle" gh release view "$tag" --json assets --jq '.assets[].name' > release-assets.txt
-for expected in "$bundle" "$bundle.sha256"; do
-    grep -Fx -- "$expected" release-assets.txt > /dev/null
+uploaded_assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+for expected in "${assets[@]}"; do
+    grep -Fxq -- "$expected" <<< "$uploaded_assets" || {
+        printf 'Missing release asset: %s\n' "$expected" >&2
+        exit 1
+    }
 done
-rm release-assets.txt
 gh release edit "$tag" --draft=false --notes-file "$notes"
 gh release view "$tag" --json url,isDraft,assets

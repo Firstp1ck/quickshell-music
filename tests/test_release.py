@@ -1,4 +1,5 @@
-"""Exercise release retries against a private local Git remote."""
+"""Exercise release retries and asset publication without touching GitHub."""
+import hashlib
 import os
 import shutil
 import subprocess
@@ -24,9 +25,11 @@ class ReleaseTest(unittest.TestCase):
                         GIT_CONFIG_VALUE_3="false")
         self.git("init", "--bare", str(self.remote))
         self.git("init", "-b", "main")
-        for directory in ("scripts", "quickshell/music", "releases", "bin"):
+        for directory in ("scripts", "quickshell/music", "releases", "bin", "packaging"):
             (self.checkout / directory).mkdir(parents=True)
         shutil.copyfile(REPO / "scripts/release.sh", self.checkout / "scripts/release.sh")
+        shutil.copyfile(REPO / "packaging/publish-release.sh",
+                        self.checkout / "packaging/publish-release.sh")
         (self.checkout / "quickshell/music/version.py").write_text('__version__ = "0.1.0"\n')
         (self.checkout / "releases/v0.1.0.md").write_text("Release notes\n")
         fake = self.checkout / "bin/gh"
@@ -40,6 +43,20 @@ case "$1" in
             *) printf '%s\\n' "${RELEASE_STATE:-}" ;;
         esac ;;
     workflow) printf '%s\\n' "$*" > "$RELEASE_DISPATCH" ;;
+    release)
+        case "$2" in
+            create|upload)
+                shift 3
+                for asset do
+                    case "$asset" in --*) break ;; esac
+                    if [ -f "$asset" ] && [ "$asset" != "${OMIT_ASSET:-}" ]; then
+                        printf '%s\\n' "$asset"
+                    fi
+                done > "$UPLOADED_ASSETS" ;;
+            view) cat "$UPLOADED_ASSETS" ;;
+            edit) touch "$PUBLISHED" ;;
+            *) exit 2 ;;
+        esac ;;
     *) exit 2 ;;
 esac
 ''')
@@ -102,3 +119,40 @@ esac
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.remote_tag(), self.original_tag)
         self.assertFalse((self.root / "dispatch").exists())
+
+    def publish(self, state, dist, **environment):
+        dist.mkdir()
+        for name in ("Quickshell_Music-0.1.0-x86_64.AppImage",
+                     "Quickshell_Music-corresponding-sources.tar"):
+            payload = name.encode()
+            (dist / name).write_bytes(payload)
+            (dist / (name + ".sha256")).write_text(
+                f"{hashlib.sha256(payload).hexdigest()}  {name}\n")
+        return subprocess.run(
+            ["bash", "packaging/publish-release.sh", "v0.1.0", str(dist)],
+            cwd=self.checkout, capture_output=True, text=True, timeout=10,
+            env=dict(self.env, RELEASE_STATE=state, UPLOADED_ASSETS=str(dist / "uploaded"),
+                     PUBLISHED=str(dist / "published"), **environment),
+        )
+
+    def test_new_release_and_draft_retry_attach_standalone_image(self):
+        for state in ("", "true"):
+            with self.subTest(draft=state):
+                dist = self.root / ("retry" if state else "new")
+                result = self.publish(state, dist)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertCountEqual((dist / "uploaded").read_text().splitlines(), [
+                    "Quickshell_Music-0.1.0-x86_64.AppImage",
+                    "Quickshell_Music-0.1.0-x86_64.AppImage.sha256",
+                    "Quickshell_Music-0.1.0-x86_64.tar",
+                    "Quickshell_Music-0.1.0-x86_64.tar.sha256",
+                ])
+                self.assertTrue((dist / "published").exists())
+
+    def test_missing_standalone_asset_prevents_publication(self):
+        dist = self.root / "incomplete"
+        image = "Quickshell_Music-0.1.0-x86_64.AppImage"
+        result = self.publish("true", dist, OMIT_ASSET=image)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"Missing release asset: {image}\n", result.stderr)
+        self.assertFalse((dist / "published").exists())
