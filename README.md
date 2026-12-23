@@ -2,8 +2,8 @@
 
 <img src="quickshell/music/icon.svg" alt="Quickshell Music icon" width="72" />
 
-Search your local MPD library, control music volume, browse playlists and return
-to recently played tracks from a floating player. Open it on its own or add it
+Search your local MPD library, control music volume, organize playlists and
+return to recently played tracks from a floating player. Open it on its own or add it
 to a Hyprland desktop through Waybar and Pyprland.
 
 The AppImage includes Quickshell, Qt, Python, MPD and the interface font. First-run
@@ -90,6 +90,9 @@ no personal music collection.
 - Drag the volume slider, scroll over it or use its arrow keys. Click the
   speaker to mute and restore the last audible level. Starting muted uses 25%
   as the initial restore level. An unavailable MPD mixer shows **N/A**.
+- Click the shuffle icon at the right of the playback controls to turn shuffle on
+  or off. The repeat icon next to it switches from off to repeat all, then to
+  repeat one. Active icons are highlighted.
 - Press Ctrl+D or Ctrl+U to move down or up a page, including while typing in
   search. Ctrl+F focuses search and returns to Library unless Favorites is open.
 - Sort the library and favorites by **Newest**, **Most played**,
@@ -121,22 +124,24 @@ shuffled playback afterward.
 
 **Starting a playlist replaces the queue and turns off repeat-one.** Save any
 queue you want to keep first. Saved playlists stay intact; a missing track
-prevents a playlist from loading.
+prevents a playlist from loading until you remove it from the playlist.
 
 ### Right-click a song
 
-Right-click any song, or select it and press the Menu key or Shift+F10, to:
+Right-click a song, or select it and press the Menu key or Shift+F10, to:
 
-- Play it now, play it next or add it to the queue.
-- Add it to a playlist or to your favorites.
-- Remove it from the queue.
+- Play it now, play it next or add it to the queue. **Play next** needs MPD 0.23
+  or newer.
+- Add it to an existing playlist or to your favorites. Use **Save queue** to
+  create a playlist first.
+- Remove it from the queue, when you open the menu in Queue.
 
 Songs inside a playlist also offer **Move song to…**, **Copy song to…** and
 **Remove from playlist**. Moving takes the song out of the current playlist and
 adds it to the end of the one you pick. Playlists that already contain the song
 are greyed out. These edits change only the playlist, never the music file or
-the current queue, and there is no undo. A song missing from the library can
-still be moved or removed.
+the current queue, and there is no undo. A playlist song missing from the library
+can still be moved or removed. See [how playlist files are edited](TECHNICAL.md#configuration-and-storage).
 
 ### Return to recent music
 
