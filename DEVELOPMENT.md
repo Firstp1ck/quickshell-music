@@ -30,8 +30,10 @@ XDG directories for automated checks.
 The two player windows share `Player.qml`. Each starts a Python `panel` process,
 sends one JSON array per input line and receives JSON updates on stdout.
 For example, `["volume", 65]` sets MPD volume. Keep volume values as integers
-from 0 through 100. The `bar` mode emits Waybar JSON, while `watch-volume`
-emits integer volume lines for the overlay.
+from 0 through 100. Playlist edits (`playlist_add`, `playlist_move` and
+`playlist_remove`) take an object; moves and removals name the track by both
+index and file, so a stale selection is rejected. The `bar` mode emits Waybar
+JSON, while `watch-volume` emits integer volume lines for the overlay.
 
 One history owner is chosen through a nonblocking file lock across player and
 bar processes. SQLite stores favorites, aggregate counts, the recent play list
@@ -64,8 +66,8 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunn
 ```
 
 Locate the equivalent `qmltestrunner` path on other distributions. The checks
-exercise scrolling, page shortcuts, volume controls, queue ordering, recent
-history and overlay animation. They do not verify compositor positioning,
+exercise scrolling, page shortcuts, the song menu, volume controls, queue
+ordering, recent history and overlay animation. They do not verify compositor positioning,
 click-through behavior or Pyprland integration. Run those checks separately
 with permission to interact with the desktop.
 

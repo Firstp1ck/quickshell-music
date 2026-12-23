@@ -1,8 +1,10 @@
 """Local MPD controls for Waybar and the Quickshell music scratchpad."""
+import codecs
 import json
 import os
 import random
 import select
+import shutil
 import socket
 import sys
 import tempfile
@@ -20,6 +22,10 @@ SETTINGS = runtime()
 MUSIC = Path(SETTINGS.music_directory)
 PLAYLISTS = Path(SETTINGS.playlist_directory)
 MODES = {"off": (0, 0), "repeat": (1, 0), "one": (1, 1)}
+# Text fields each playlist edit needs in its argument.
+PLAYLIST_EDITS = {"playlist_add": ("file", "target"),
+                  "playlist_move": ("file", "name", "target"),
+                  "playlist_remove": ("file", "name")}
 
 
 
@@ -65,18 +71,107 @@ def save(name, queue):
             raise ValueError("That playlist already exists. Choose a new name.") from None
 
 
-def playlist_files(name):
-    entries = playlist_path(name).read_text(encoding="utf-8-sig").splitlines()
-    files = []
-    for line in entries:
+def parse_playlist(text):
+    """Return the raw lines and each track as (line number, library path)."""
+    lines = text.splitlines(keepends=True)
+    entries = []
+    for number, line in enumerate(text.splitlines()):
         if not line or line.startswith("#"):
             continue
         path = Path(os.path.abspath(PLAYLISTS / line))
         try:
-            files.append(str(path.relative_to(MUSIC)))
+            entries.append((number, str(path.relative_to(MUSIC))))
         except ValueError:
             raise ValueError("Playlist contains a track outside the music directory") from None
-    return files
+    return lines, entries
+
+
+def playlist_files(name):
+    _, entries = parse_playlist(playlist_path(name).read_text(encoding="utf-8-sig"))
+    return [file for _, file in entries]
+
+
+class PlaylistEdit:
+    """A saved playlist held in memory until write() replaces it atomically.
+
+    Untouched lines, including comments and other players' metadata, are kept.
+    """
+    def __init__(self, name):
+        self.name = name
+        # Replacing a symlinked playlist must update its target, not the link.
+        self.path = playlist_path(name).resolve()
+        try:
+            data = self.path.read_bytes()
+        except FileNotFoundError:
+            raise ValueError(f"Playlist {name} no longer exists") from None
+        self.bom = codecs.BOM_UTF8 if data.startswith(codecs.BOM_UTF8) else b""
+        try:
+            self.lines, self.entries = parse_playlist(data.decode("utf-8-sig"))
+        except ValueError:
+            raise ValueError(f"Cannot read playlist {name}") from None
+
+    def append(self, file, block=None):
+        if any(existing == file for _, existing in self.entries):
+            raise ValueError(f"{Path(file).stem} is already in {self.name}")
+        if self.lines and not self.lines[-1].endswith(("\n", "\r")):
+            self.lines[-1] += "\n"
+        self.lines += block or [os.path.relpath(MUSIC / file, PLAYLISTS) + "\n"]
+
+    def take(self, index, file):
+        """Remove one track and return its lines, including its #EXTINF."""
+        if (type(index) is not int or not 0 <= index < len(self.entries)
+                or self.entries[index][1] != file):
+            raise ValueError("Playlist changed. Select the track again.")
+        start = stop = self.entries[index][0]
+        if start and self.lines[start - 1].startswith("#EXTINF"):
+            start -= 1
+        block = self.lines[start:stop + 1]
+        del self.lines[start:stop + 1]
+        if not block[-1].endswith(("\n", "\r")):
+            block[-1] += "\n"
+        return block
+
+    def write(self):
+        try:
+            with tempfile.TemporaryDirectory(dir=self.path.parent) as temp:
+                staged = Path(temp) / "playlist"
+                staged.write_bytes(self.bom + "".join(self.lines).encode())
+                shutil.copymode(self.path, staged)
+                os.replace(staged, self.path)
+        except OSError as exc:
+            raise ValueError(f"Cannot update {self.name}: {exc.strerror}") from None
+
+
+def edit_playlists(action, arg, library):
+    """Add, move or remove one track of a saved playlist and describe the result."""
+    if not isinstance(arg, dict) or not all(isinstance(arg.get(key), str) for key in PLAYLIST_EDITS[action]):
+        raise ValueError("Invalid playlist selection")
+    file = arg["file"]
+    title = next((t["title"] for t in library if t["file"] == file), None)
+    if action == "playlist_add":
+        if title is None:
+            raise ValueError("Track is no longer in the library")
+        target = PlaylistEdit(arg["target"])
+        target.append(file)
+        target.write()
+        return f"Added {title} to {target.name}"
+    title = title or Path(file).stem
+    source = PlaylistEdit(arg["name"])
+    block = source.take(arg.get("index"), file)
+    if action == "playlist_remove":
+        source.write()
+        return f"Removed {title} from {source.name}"
+    target = PlaylistEdit(arg["target"])
+    if target.path == source.path:
+        raise ValueError("Choose a different playlist")
+    target.append(file, block)
+    # Write the destination first so a failure can never lose the track.
+    target.write()
+    try:
+        source.write()
+    except ValueError as exc:
+        raise ValueError(f"{exc}. {title} is now in both playlists.") from None
+    return f"Moved {title} to {target.name}"
 
 
 def playlist_catalog():
@@ -126,6 +221,24 @@ def load(mpd, name, library, *, selection=None, shuffle=False):
         mpd.call("random", 1)
 
 
+def play_next(mpd, action, arg):
+    """Queue a library file, or move a queued song, directly after the current one."""
+    status = dict(mpd.call("status"))
+    # MPD only accepts positions relative to the current song when one exists.
+    position = "+0" if "song" in status else 0
+    if action == "add_next":
+        song = dict(mpd.call("addid", arg, position))["id"]
+    else:
+        song = int(arg)
+        if status.get("songid") == str(song):
+            raise ValueError("That song is already playing")
+        mpd.call("moveid", song, position)
+    if status["random"] == "1":
+        # Shuffle ignores queue positions. MPD plays higher priorities first
+        # and resets the priority once the song starts.
+        mpd.call("prioid", 255, song)
+
+
 def control(mpd, action, arg=None, library=()):
     if action in MODES:
         repeat, single = MODES[action]
@@ -147,6 +260,8 @@ def control(mpd, action, arg=None, library=()):
         song = dict(mpd.call("addid", arg))
         if action == "start":
             mpd.call("playid", song["id"])
+    elif action in ("add_next", "move_next"):
+        play_next(mpd, action, arg)
     elif action == "volume":
         if type(arg) is not int or not 0 <= arg <= 100:
             raise ValueError("Music volume must be between 0 and 100")
@@ -306,17 +421,20 @@ def watch(mpd, bar, worker):
                         if not arg or not any(t["file"] == arg for t in library):
                             raise ValueError("Track is no longer in the library")
                         history.toggle(arg)
+                        done = ""
+                    elif action in PLAYLIST_EDITS:
+                        done = edit_playlists(action, arg, library)
                     else:
                         if action == "seek" and float(arg) <= 1:
                             history.note_seek()
                         control(mpd, action, arg, library)
-                    msg = ("Saved " + arg) if action == "save" else ""
-                    if msg or last_message:
-                        emit(message=msg)
-                        last_message = msg
+                        done = "Saved " + arg if action == "save" else ""
+                    if done or last_message:
+                        emit(message=done, done=bool(done))
+                        last_message = done
                 except (ValueError, FileNotFoundError, PermissionError) as exc:
                     msg = str(exc)
-                    emit(message=msg)
+                    emit(message=msg, done=False)
                     last_message = msg
                     had_non_volume = True
         volume_only = not bar and not had_non_volume

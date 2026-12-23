@@ -66,6 +66,7 @@ Rectangle {
     }
     property var stateInfo: ({state: "offline"})
     property string message: ""
+    property bool messageDone: false
     property string dismissHint: "Hide player (Esc)"
     property int page: 0
     property real elapsed: 0
@@ -118,13 +119,16 @@ Rectangle {
     border.color: primary
 
     function receive(data) {
+        const place = view.place()
         if (data.library !== undefined) library = data.library
         if (data.history !== undefined) history = data.history
         if (data.recent !== undefined) recent = data.recent
         if (data.queue !== undefined) queue = data.queue
         if (data.lists !== undefined) lists = data.lists
+        view.restore(place)
         if (data.message !== undefined) {
             message = data.message
+            messageDone = !!data.done
             if (message.startsWith("Saved ")) nameField.clear()
         }
         if (data.state !== undefined) {
@@ -162,6 +166,15 @@ Rectangle {
         } else {
             command("load_at", {name: item.name, index: item.position, file: item.file})
         }
+    }
+    function openMenu(item, x, y) {
+        if (!online || !item || item.header || (item.missing && page !== 2)) return
+        songMenu.track = item
+        songMenu.page = page
+        songMenu.popup(root, x, y)
+    }
+    function sameRow(a, b) {
+        return a.file === b.file && a.id === b.id && a.name === b.name && a.position === b.position
     }
     function flushVolume() {
         volumeDirty = false
@@ -214,7 +227,8 @@ Rectangle {
     }
     Shortcut { sequence: "Ctrl+D"; onActivated: view.scrollBy(view.height, true) }
     Shortcut { sequence: "Ctrl+U"; onActivated: view.scrollBy(-view.height, true) }
-    Shortcut { sequence: "Escape"; onActivated: root.dismiss() }
+    // An open menu handles Escape itself and must not take the player with it.
+    Shortcut { sequence: "Escape"; enabled: !songMenu.visible; onActivated: root.dismiss() }
     Shortcut { sequence: "Ctrl+F"; onActivated: { root.page = 0; search.forceActiveFocus() } }
 
     component LabelText: Text {
@@ -252,6 +266,100 @@ Rectangle {
             border.color: control.visualFocus ? root.primary : "transparent"
         }
     }
+    component SongMenuItem: MenuItem {
+        id: menuItem
+        property bool shown: subMenu?.shown ?? true
+        property string note: ""
+        visible: shown
+        // Arrow keys would still stop on a hidden entry.
+        enabled: shown
+        implicitHeight: 28
+        leftPadding: 10
+        rightPadding: 10
+        contentItem: RowLayout {
+            spacing: root.unit
+            LabelText {
+                Layout.fillWidth: true
+                text: menuItem.text
+                font.pixelSize: 13
+                color: !menuItem.enabled ? Qt.alpha(root.muted, 0.6) : menuItem.highlighted ? root.primary : root.ink
+            }
+            LabelText {
+                visible: !!text
+                text: menuItem.subMenu ? "\uf054" : menuItem.note
+                font.pixelSize: 11
+                color: root.muted
+            }
+        }
+        arrow: null
+        background: Rectangle {
+            radius: root.unit
+            color: menuItem.highlighted && menuItem.enabled ? root.hover : "transparent"
+        }
+    }
+    component SongMenuLine: MenuSeparator {
+        property bool shown: true
+        visible: shown
+        padding: 0
+        verticalPadding: 4
+        contentItem: Rectangle { implicitHeight: 1; color: root.line }
+    }
+    component SongMenuPanel: Menu {
+        id: panel
+        property bool shown: true
+        width: 214
+        padding: 4
+        delegate: SongMenuItem {}
+        // The default ListView misplaces hidden entries and skips keyboard
+        // focus past them. A column leaves them out of the layout.
+        contentItem: Flickable {
+            id: menuFlick
+            implicitHeight: menuColumn.implicitHeight
+            contentHeight: menuColumn.implicitHeight
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            ScrollIndicator.vertical: ScrollIndicator {}
+            readonly property Item currentEntry: panel.itemAt(panel.currentIndex)
+            onCurrentEntryChanged: {
+                if (!currentEntry) return
+                contentY = Math.max(currentEntry.y + currentEntry.height - height, Math.min(contentY, currentEntry.y))
+            }
+            Column {
+                id: menuColumn
+                Repeater { model: panel.contentModel }
+            }
+        }
+        background: Rectangle {
+            radius: root.unit
+            color: root.surface
+            border.color: Qt.alpha(root.primary, 0.5)
+        }
+    }
+    component PlaylistMenu: SongMenuPanel {
+        id: playlistMenu
+        property string exclude: ""
+        property string emptyText: ""
+        readonly property var targets: root.lists.filter(list => list.name !== exclude)
+        signal chosen(string name)
+        SongMenuItem {
+            shown: !playlistMenu.targets.length
+            enabled: false
+            text: playlistMenu.emptyText
+        }
+        Instantiator {
+            model: playlistMenu.targets
+            delegate: SongMenuItem {
+                required property var modelData
+                text: modelData.name
+                note: modelData.error ? "unreadable" : modelData.files.includes(songMenu.track.file) ? "added" : ""
+                enabled: !note
+                onTriggered: playlistMenu.chosen(modelData.name)
+            }
+            onObjectAdded: (index, object) => playlistMenu.insertItem(index + 1, object)
+            onObjectRemoved: (index, object) => playlistMenu.removeItem(object)
+        }
+    }
     component Entry: TextField {
         id: field
         // TextField handles Ctrl+U as clear-line before window shortcuts.
@@ -275,6 +383,82 @@ Rectangle {
             border.color: field.activeFocus ? root.primary : root.line
         }
     }
+
+    SongMenuPanel {
+        id: songMenu
+        objectName: "songMenu"
+        // Captured on opening, so a refresh of the list cannot retarget the menu.
+        property var track: ({})
+        property int page: 0
+        readonly property bool inQueue: page === 1
+        readonly property bool inPlaylist: page === 2
+        readonly property bool local: !!track.file
+        readonly property bool playable: !track.missing
+        readonly property bool current: inQueue && track.id === root.song.id
+        // Without modal, the click that closes the menu would also play a row.
+        modal: true
+        dim: false
+        SongMenuItem {
+            objectName: "menu-play"
+            shown: songMenu.playable
+            text: songMenu.inPlaylist ? "Play playlist from here" : "Play now"
+            onTriggered: {
+                const track = songMenu.track
+                if (songMenu.inPlaylist) root.command("load_at", {name: track.name, index: track.position, file: track.file})
+                else if (songMenu.inQueue) root.command("playid", track.id)
+                else root.command("start", track.file)
+            }
+        }
+        SongMenuItem {
+            objectName: "menu-next"
+            shown: songMenu.playable && !songMenu.current
+            text: "Play next"
+            onTriggered: songMenu.inQueue ? root.command("move_next", songMenu.track.id)
+                                          : root.command("add_next", songMenu.track.file)
+        }
+        SongMenuItem {
+            objectName: "menu-queue"
+            shown: songMenu.playable && !songMenu.inQueue
+            text: "Add to queue"
+            onTriggered: root.command("add", songMenu.track.file)
+        }
+        SongMenuLine { shown: songMenu.playable && songMenu.local }
+        PlaylistMenu {
+            objectName: "menu-move"
+            title: "Move song to…"
+            shown: songMenu.inPlaylist
+            exclude: songMenu.track.name ?? ""
+            emptyText: "No other playlists"
+            onChosen: name => root.command("playlist_move", {name: songMenu.track.name, index: songMenu.track.position,
+                                                             file: songMenu.track.file, target: name})
+        }
+        PlaylistMenu {
+            objectName: "menu-add"
+            title: songMenu.inPlaylist ? "Copy song to…" : "Add to playlist…"
+            shown: songMenu.playable && songMenu.local
+            exclude: songMenu.inPlaylist ? songMenu.track.name ?? "" : ""
+            emptyText: songMenu.inPlaylist ? "No other playlists" : "No playlists yet"
+            onChosen: name => root.command("playlist_add", {file: songMenu.track.file, target: name})
+        }
+        SongMenuItem {
+            objectName: "menu-favorite"
+            shown: songMenu.playable && songMenu.local
+            text: root.history[songMenu.track.file]?.favorite ? "Remove from favorites" : "Add to favorites"
+            onTriggered: root.command("favorite", songMenu.track.file)
+        }
+        SongMenuLine { shown: songMenu.inQueue || songMenu.inPlaylist }
+        SongMenuItem {
+            objectName: "menu-remove"
+            shown: songMenu.inQueue || songMenu.inPlaylist
+            text: songMenu.inQueue ? "Remove from queue" : "Remove from playlist"
+            onTriggered: {
+                const track = songMenu.track
+                if (songMenu.inQueue) root.command("deleteid", track.id)
+                else root.command("playlist_remove", {name: track.name, index: track.position, file: track.file})
+            }
+        }
+    }
+    onOnlineChanged: if (!online) songMenu.close()
 
     ColumnLayout {
         anchors.fill: parent
@@ -596,6 +780,32 @@ Rectangle {
                     view.scrollBy(-distance, false)
                 }
             }
+            // New rows reset the list to its first entry. Remember the row at
+            // the top, since pixel positions are estimates until laid out.
+            function place() {
+                const row = indexAt(1, contentY + 1)
+                return {row: row, offset: row < 0 ? 0 : contentY - itemAtIndex(row).y,
+                        current: currentIndex, contentY: contentY}
+            }
+            function restore(place) {
+                if (currentIndex !== place.current) currentIndex = Math.min(place.current, count - 1)
+                if (contentY === place.contentY || place.row < 0 || !count) return
+                const row = Math.min(place.row, count - 1)
+                positionViewAtIndex(row, ListView.Beginning)
+                const item = itemAtIndex(row)
+                if (item) contentY = Math.min(item.y + place.offset, originY + Math.max(0, contentHeight - height))
+            }
+            function openCurrentMenu() {
+                if (!currentItem) return
+                const spot = currentItem.mapToItem(root, 40, rowHeight / 2)
+                root.openMenu(model[currentIndex], spot.x, spot.y)
+            }
+            Keys.onMenuPressed: openCurrentMenu()
+            Keys.onPressed: event => {
+                if (event.key !== Qt.Key_F10 || event.modifiers !== Qt.ShiftModifier) return
+                event.accepted = true
+                openCurrentMenu()
+            }
             Keys.onReturnPressed: if (currentIndex >= 0) root.activate(model[currentIndex], currentIndex)
             delegate: Rectangle {
                 id: row
@@ -609,8 +819,15 @@ Rectangle {
                 width: view.width - 12
                 height: view.rowHeight
                 radius: root.unit
-                color: click.hovered ? root.hover : active || (header && modelData.open) ? root.selection : "transparent"
+                color: click.hovered || (songMenu.visible && !header && root.sameRow(modelData, songMenu.track)) ? root.hover : active || (header && modelData.open) ? root.selection : "transparent"
                 border.color: view.activeFocus && ListView.isCurrentItem ? root.primary : "transparent"
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: point => {
+                        const spot = row.mapToItem(root, point.position)
+                        root.openMenu(row.modelData, spot.x, spot.y)
+                    }
+                }
                 RowLayout {
                     anchors.fill: parent
                     spacing: root.unit
@@ -705,7 +922,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: !!text
             text: root.message || root.stateInfo.error || (root.stateInfo.updating ? "Refreshing library…" : "")
-            color: root.message.startsWith("Saved ") ? root.primary : root.warning
+            color: root.message && root.messageDone ? root.primary : root.warning
             wrapMode: Text.Wrap
             maximumLineCount: 2
         }

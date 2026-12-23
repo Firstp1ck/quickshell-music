@@ -227,6 +227,111 @@ audio_output {{
         self.assertEqual(data["queue"], original)
         self.assertEqual(data["current"]["id"], original[2]["id"])
 
+    def test_move_between_playlists(self):
+        quoted, second = self.files
+        source = self.make_playlist([])
+        name = source.stem
+        source.write_bytes("\ufeff#EXTM3U\r\n#EXTINF:20,Quoted\r\n../{0}\r\n# keep me\r\n../{1}\r\n../{0}"
+                           .format(quoted, second).encode())
+        real = self.home / "elsewhere.m3u8"
+        real.write_text("../" + second)
+        real.chmod(0o640)
+        target = source.with_name("Target.m3u8")
+        # A linked playlist resolves entries from the playlist folder.
+        target.symlink_to(real)
+        data, send, until = self.panel()
+        lists = lambda d: {entry["name"]: entry["files"] for entry in d["lists"]}
+        self.assertEqual(lists(data), {name: [quoted, second, quoted], "Target": [second]})
+
+        send("playlist_move", dict(name=name, index=0, file=quoted, target="Target"))
+        until(lambda d: lists(d) == {name: [second, quoted], "Target": [second, quoted]})
+        self.assertTrue(data["done"])
+        self.assertIn("to Target", data["message"])
+        self.assertEqual(source.read_bytes().decode(), "\ufeff#EXTM3U\r\n# keep me\r\n../{1}\r\n../{0}".format(quoted, second))
+        self.assertTrue(target.is_symlink())
+        self.assertEqual(real.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(real.read_bytes().decode(), f"../{second}\n#EXTINF:20,Quoted\r\n../{quoted}\r\n")
+
+        # Nothing changes when the target has the song or the selection is stale.
+        saved = source.read_bytes(), real.read_bytes()
+        for arg, error in [(dict(index=1, file=quoted, target="Target"), "already in Target"),
+                           (dict(index=0, file=quoted, target="Target"), "Playlist changed"),
+                           (dict(index=5, file=quoted, target="Target"), "Playlist changed"),
+                           (dict(index=0, file=second, target=name), "different playlist"),
+                           (dict(index=0, file=second, target="Gone"), "no longer exists"),
+                           (dict(index=0, file=second, target="../bad"), "slashes"),
+                           (dict(index=0, file=second), "Invalid playlist")]:
+            with self.subTest(error=error, arg=arg):
+                send("playlist_move", dict(arg, name=name))
+                until(lambda d: error in d["message"])
+                self.assertFalse(data["done"])
+                self.assertEqual((source.read_bytes(), real.read_bytes()), saved)
+        self.assertEqual(self.mpc("playlist"), "")
+
+    def test_add_and_remove_playlist_tracks(self):
+        path = self.make_playlist([self.files[0], "gone.wav"])
+        data, send, until = self.panel()
+        files = lambda d: d["lists"][0]["files"]
+        send("playlist_add", dict(file=self.files[1], target=path.stem))
+        until(lambda d: files(d) == [self.files[0], "gone.wav", self.files[1]])
+        send("playlist_add", dict(file="gone.wav", target=path.stem))
+        until(lambda d: "no longer in the library" in d["message"])
+        # A track missing from the library can still be cleaned up.
+        send("playlist_remove", dict(name=path.stem, index=1, file="gone.wav"))
+        until(lambda d: files(d) == self.files)
+        for file in self.files:
+            send("playlist_remove", dict(name=path.stem, index=0, file=file))
+        until(lambda d: files(d) == [])
+        self.assertTrue(path.is_file())
+
+    def test_move_keeps_song_when_source_is_read_only(self):
+        source = self.make_playlist(self.files)
+        folder = self.home / "locked"
+        folder.mkdir()
+        real = folder / "real.m3u8"
+        source.rename(real)
+        source.symlink_to(real)
+        source.with_name("Target.m3u8").write_text("#EXTM3U\n")
+        folder.chmod(0o500)
+        self.addCleanup(folder.chmod, 0o700)
+        data, send, until = self.panel()
+        send("playlist_move", dict(name=source.stem, index=0, file=self.files[0], target="Target"))
+        until(lambda d: [entry["files"] for entry in d["lists"]] == [self.files, self.files[:1]])
+        self.assertIn("now in both playlists", data["message"])
+
+    def test_play_next(self):
+        first, second = self.files
+        order = lambda d: [t["file"] for t in d["queue"]]
+        data, send, until = self.panel()
+        send("add_next", first)
+        until(lambda d: order(d) == [first])
+        send("add_next", second)
+        until(lambda d: order(d) == [second, first])
+        send("add", second)
+        until(lambda d: len(d["queue"]) == 3)
+        send("playid", data["queue"][0]["id"])
+        until(lambda d: d["state"] == "play")
+        last = data["queue"][2]["id"]
+        send("move_next", last)
+        until(lambda d: d["queue"][1]["id"] == last and d["next_id"] == last)
+        send("move_next", data["current"]["id"])
+        until(lambda d: "already playing" in d.get("message", ""))
+
+        # Shuffle has its own order, so the requested song must still be next.
+        for _ in range(12):
+            send("add", second)
+        until(lambda d: len(d["queue"]) == 15)
+        send("random")
+        until(lambda d: d["shuffle"])
+        for song in (data["queue"][9]["id"], data["queue"][5]["id"]):
+            send("move_next", song)
+            until(lambda d: d["next_id"] == song)
+            send("next")
+            until(lambda d: d["current"]["id"] == song)
+        known = {t["id"] for t in data["queue"]}
+        send("add_next", first)
+        until(lambda d: len(d["queue"]) == 16 and d["next_id"] not in known)
+
     def test_playlist_shuffle(self):
         files = self.files * 3
         path = self.make_playlist(files)

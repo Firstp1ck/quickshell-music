@@ -119,6 +119,21 @@ shuffle button for a random first song and shuffled playback afterward.
 queue you want to keep first. Saved playlists stay intact; a missing track
 prevents a playlist from loading.
 
+### Right-click a song
+
+Right-click any song, or select it and press the Menu key or Shift+F10, to:
+
+- Play it now, play it next or add it to the queue.
+- Add it to a playlist or to your favorites.
+- Remove it from the queue.
+
+Songs inside a playlist also offer **Move song to…**, **Copy song to…** and
+**Remove from playlist**. Moving takes the song out of the current playlist and
+adds it to the end of the one you pick. Playlists that already contain the song
+are greyed out. These edits change only the playlist, never the music file or
+the current queue, and there is no undo. A song missing from the library can
+still be moved or removed.
+
 ### Return to recent music
 
 ![Last played showing recent tracks with favorites and repeated songs](docs/images/history.png)

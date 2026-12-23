@@ -153,6 +153,11 @@ decides which files to index. Enable external symlinks in MPD when needed for
 linked collections. A missing playlist track prevents that playlist loading;
 streams cannot be saved by the player.
 
+Right-click edits rewrite the M3U8 file atomically and keep its comments and the
+other entries unchanged. A moved song takes its `#EXTINF` line along. If the
+destination was saved but the source playlist cannot be changed, the song stays
+in both and the player says so. **Play next** needs MPD 0.23 or newer.
+
 ## Optional Downloads import
 
 Enabling import **moves new completed audio files out of the selected Downloads
