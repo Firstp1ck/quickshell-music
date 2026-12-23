@@ -33,7 +33,7 @@ Item {
             player.receive({state: "play", current: songs[0], next_id: "", mode: "off", shuffle: false, elapsed: 10, duration: 180, volume: 80})
 
             const tab = findChild(player, "tab-last-played")
-            compare(tab.text, "Last played 4")
+            compare(tab.hint, "Last played (4)")
             mouseClick(tab)
             compare(player.page, 3)
             compare(player.recentRows.length, 4)
@@ -52,11 +52,10 @@ Item {
             player.activate(player.recentRows[3], 3)
             compare(commands.length, 1)
 
-            // Compact mode drops counts on tabs so all four fit cleanly.
+            // All tabs fit the minimum window.
             host.width = 450
             host.height = 288
             waitForRendering(player)
-            compare(tab.text, "Last played")
             verify(tab.x + tab.width <= host.width)
         }
     }

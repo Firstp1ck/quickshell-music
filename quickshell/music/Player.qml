@@ -19,20 +19,19 @@ Rectangle {
     property var library: []
     property var history: ({})
     property var recent: []
-    property bool favoritesOnly: false
     property int sortIndex: 0
     property var queue: []
     property var lists: []
-    property var expanded: []
+    property string expanded: ""
     readonly property var playlistRows: {
         if (page !== 2) return []
         const byFile = new Map()
-        if (expanded.length) {
+        if (expanded) {
             for (const song of library) byFile.set(song.file, song)
         }
         const rows = []
         for (const list of lists) {
-            const open = expanded.includes(list.name)
+            const open = list.name === expanded
             rows.push({header: true, name: list.name, title: list.name, count: list.files.length,
                        error: list.error, open: open})
             if (!open) continue
@@ -68,7 +67,11 @@ Rectangle {
     property string message: ""
     property bool messageDone: false
     property string dismissHint: "Hide player (Esc)"
+    // 0 library, 1 queue, 2 playlists, 3 last played, 4 favorites
     property int page: 0
+    // Library and favorites share the search field, sorting and row actions.
+    readonly property bool browsing: page === 0 || page === 4
+    readonly property var favorites: library.filter(t => history[t.file]?.favorite)
     property real elapsed: 0
     property int lastAudible: 25
     property int pendingVolume: -1
@@ -97,8 +100,8 @@ Rectangle {
     readonly property real duration: stateInfo.duration ?? 0
     readonly property var results: {
         const needle = search.text.trim().toLocaleLowerCase()
-        const rows = library.filter(t => (!favoritesOnly || history[t.file]?.favorite) &&
-            (!needle || [t.title, t.artist, t.album, t.file].join(" ").toLocaleLowerCase().includes(needle)))
+        const rows = (page === 4 ? favorites : library).filter(t =>
+            !needle || [t.title, t.artist, t.album, t.file].join(" ").toLocaleLowerCase().includes(needle))
         const order = sortIndex
         if (order === 4) return rows
         const stats = order === 1 || order === 2 ? history : null
@@ -156,13 +159,15 @@ Rectangle {
     }
     function activate(item, index) {
         if (!online || item.missing) return
-        if (page === 0 || page === 3) command("start", item.file)
+        if (browsing || page === 3) command("start", item.file)
         else if (page === 1) command("playid", item.id)
         else if (item.header) {
             if (!item.count) return
-            expanded = item.open ? expanded.filter(name => name !== item.name) : expanded.concat([item.name])
-            view.currentIndex = index
-            view.positionViewAtIndex(index, ListView.Beginning)
+            expanded = item.open ? "" : item.name
+            // Collapsing the previous playlist can move this header up.
+            const header = playlistRows.findIndex(row => row.header && row.name === item.name)
+            view.currentIndex = header
+            view.positionViewAtIndex(header, ListView.Beginning)
         } else {
             command("load_at", {name: item.name, index: item.position, file: item.file})
         }
@@ -229,7 +234,7 @@ Rectangle {
     Shortcut { sequence: "Ctrl+U"; onActivated: view.scrollBy(-view.height, true) }
     // An open menu handles Escape itself and must not take the player with it.
     Shortcut { sequence: "Escape"; enabled: !songMenu.visible; onActivated: root.dismiss() }
-    Shortcut { sequence: "Ctrl+F"; onActivated: { root.page = 0; search.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { if (!root.browsing) root.page = 0; search.forceActiveFocus() } }
 
     component LabelText: Text {
         color: root.ink
@@ -244,6 +249,7 @@ Rectangle {
         property bool selected: false
         property string hint: text
         property bool symbol: false
+        property int symbolSize: 17
         implicitHeight: 32
         implicitWidth: Math.max(34, contentItem.implicitWidth + 16)
         padding: 0
@@ -257,7 +263,7 @@ Rectangle {
             text: control.text
             horizontalAlignment: Text.AlignHCenter
             font.bold: true
-            font.pixelSize: control.symbol ? 17 : 13
+            font.pixelSize: control.symbol ? control.symbolSize : 13
             color: !control.enabled ? Qt.alpha(root.muted, 0.5) : control.selected || control.hovered ? root.primary : root.ink
         }
         background: Rectangle {
@@ -633,7 +639,8 @@ Rectangle {
             }
             Item { Layout.fillWidth: true }
             ActionButton {
-                text: root.compact ? "" : "  Shuffle"
+                text: ""
+                symbol: true
                 hint: "Shuffle"
                 selected: !!root.stateInfo.shuffle
                 onClicked: root.command("random", "")
@@ -641,7 +648,9 @@ Rectangle {
             ActionButton {
                 readonly property string mode: root.stateInfo.mode ?? "off"
                 hint: ({off: "Repeat off", repeat: "Repeat all", one: "Repeat one"})[mode]
-                text: root.compact ? (mode === "one" ? " 1" : "") : "  " + hint
+                text: mode === "one" ? "󰑘" : "󰑖"
+                symbol: true
+                symbolSize: 22
                 selected: mode !== "off"
                 onClicked: root.command(({off: "repeat", repeat: "one", one: "off"})[mode], "")
             }
@@ -650,16 +659,24 @@ Rectangle {
         RowLayout {
             spacing: root.unit
             Repeater {
-                model: ["Library", "Queue", "Playlists", "Last played"]
+                model: [
+                    {page: 0, name: "Library", icon: ""},
+                    {page: 1, name: "Queue", icon: ""},
+                    {page: 2, name: "Playlists", icon: "󰲸", size: 23},
+                    {page: 4, name: "Favorites", icon: ""},
+                    {page: 3, name: "Last played", icon: ""}
+                ]
                 ActionButton {
-                    required property string modelData
-                    required property int index
-                    readonly property int count: [root.library.length, root.upcomingQueue.length, root.lists.length, root.recent.length][index]
-                    objectName: "tab-" + modelData.toLowerCase().replace(" ", "-")
-                    text: root.width >= 540 ? modelData + " " + count : modelData
-                    hint: modelData + " (" + count + ")"
-                    selected: root.page === index
-                    onClicked: { root.page = index; root.message = "" }
+                    required property var modelData
+                    readonly property int count: [root.library.length, root.upcomingQueue.length, root.lists.length, root.recent.length, root.favorites.length][modelData.page]
+                    objectName: "tab-" + modelData.name.toLowerCase().replace(" ", "-")
+                    implicitWidth: 44
+                    text: modelData.icon
+                    symbol: true
+                    symbolSize: modelData.size ?? 17
+                    hint: modelData.name + " (" + count + ")"
+                    selected: root.page === modelData.page
+                    onClicked: { root.page = modelData.page; root.message = "" }
                 }
             }
             Item { Layout.fillWidth: true }
@@ -672,22 +689,16 @@ Rectangle {
             }
         }
         RowLayout {
-            visible: root.page === 0
+            visible: root.browsing
             Entry {
                 id: search
-                placeholderText: "Search tracks, artists or folders"
+                placeholderText: root.page === 4 ? "Search favorites" : "Search tracks, artists or folders"
                 objectName: "search"
                 onTextChanged: view.positionViewAtBeginning()
                 onAccepted: if (root.results.length) root.activate(root.results[0])
                 KeyNavigation.down: view
             }
             ActionButton { visible: search.text.length > 0; text: ""; hint: "Clear search"; onClicked: search.clear() }
-            ActionButton {
-                text: root.width >= 560 ? "  Favorites" : ""
-                hint: selected ? "Show all tracks" : "Show favorites only"
-                selected: root.favoritesOnly
-                onClicked: root.favoritesOnly = !root.favoritesOnly
-            }
             ComboBox {
                 id: sort
                 model: ["Newest", "Most played", "Last played", "Title A–Z", "Folder"]
@@ -756,7 +767,7 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: root.page === 0 ? root.results : root.page === 1 ? root.upcomingQueue : root.page === 2 ? root.playlistRows : root.recentRows
+            model: root.browsing ? root.results : root.page === 1 ? root.upcomingQueue : root.page === 2 ? root.playlistRows : root.recentRows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             function scrollBy(distance, keyboard) {
                 cancelFlick()
@@ -900,13 +911,13 @@ Rectangle {
                     }
                     ActionButton {
                         visible: !row.entry && !row.modelData.missing
-                        text: ["+", "−", "Play", "+"][root.page]
-                        hint: ["Add to queue", "Remove from queue", "Play playlist", "Add to queue"][root.page]
+                        text: ["+", "−", "Play", "+", "+"][root.page]
+                        hint: ["Add to queue", "Remove from queue", "Play playlist", "Add to queue", "Add to queue"][root.page]
                         enabled: root.online && (!row.header || row.modelData.count > 0)
                         onClicked: {
                             if (row.header) root.command("load", row.modelData.name)
-                            else if (root.page === 0 || root.page === 3) root.command("add", row.modelData.file)
-                            else root.command("deleteid", row.modelData.id)
+                            else if (root.page === 1) root.command("deleteid", row.modelData.id)
+                            else root.command("add", row.modelData.file)
                         }
                     }
                 }
@@ -915,7 +926,8 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: !view.count
                 color: root.muted
-                text: [root.favoritesOnly ? "No favorites found" : "No tracks found", "Use + in Library to add tracks", "Save a queue to create a playlist", "No recently played tracks yet"][root.page]
+                text: ["No tracks found", "Use + in Library to add tracks", "Save a queue to create a playlist", "No recently played tracks yet",
+                       root.favorites.length ? "No favorites found" : "Click a song's star to add it here"][root.page]
             }
         }
         LabelText {

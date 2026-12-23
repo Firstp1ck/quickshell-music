@@ -69,7 +69,10 @@ the focused screen for three seconds, even while the player is hidden.
 2. Click a track to add it to the queue and play immediately. Use **+** instead
    to add it without interrupting playback.
 3. Open **Queue** to see the current song followed by upcoming tracks.
-4. Click a song's star, then use **Favorites** in Library to find it again.
+4. Click a song's star, then open **Favorites** to find it again.
+
+The tabs are icons, from left to right: Library, Queue, Playlists, Favorites and
+Last played. Hover over one to see its name and how many entries it has.
 
 Clear the search to see the full library. Escape closes the standalone player
 or hides the Pyprland scratchpad. MPD keeps playing. Favorites and history stay
@@ -77,7 +80,7 @@ saved for the next session.
 
 ## Main Window
 
-![Music library with search, favorites, playback controls and MPD volume](docs/images/main-window.png)
+![Music library with icon tabs, search, playback controls and MPD volume](docs/images/main-window.png)
 
 The screenshots render the real player with fictional demo records. They show
 no personal music collection.
@@ -88,8 +91,8 @@ no personal music collection.
   speaker to mute and restore the last audible level. Starting muted uses 25%
   as the initial restore level. An unavailable MPD mixer shows **N/A**.
 - Press Ctrl+D or Ctrl+U to move down or up a page, including while typing in
-  search. Ctrl+F returns to Library and focuses search.
-- Filter by **Favorites** and sort the library by **Newest**, **Most played**,
+  search. Ctrl+F focuses search and returns to Library unless Favorites is open.
+- Sort the library and favorites by **Newest**, **Most played**,
   **Last played**, **Title A–Z** or **Folder**. Queue and saved playlist order
   stay unchanged.
 - In Waybar, middle-click to toggle playback, right-click for controls, and
@@ -111,9 +114,10 @@ local tracks as a playlist. Existing playlist names are never overwritten.
 
 ![Expanded Daybreak playlist with numbered songs and a separate shuffle button](docs/images/playlists.png)
 
-Click a playlist name to expand its tracks without changing playback. Click a
-track to start there, **Play** to start at the beginning, or the playlist's
-shuffle button for a random first song and shuffled playback afterward.
+Click a playlist name to expand its tracks without changing playback. Opening
+one playlist closes the other. Click a track to start there, **Play** to start
+at the beginning, or the playlist's shuffle button for a random first song and
+shuffled playback afterward.
 
 **Starting a playlist replaces the queue and turns off repeat-one.** Save any
 queue you want to keep first. Saved playlists stay intact; a missing track

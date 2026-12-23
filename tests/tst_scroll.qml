@@ -22,7 +22,7 @@ Item {
             }))
             player.receive({library: songs, queue: songs, lists: [{name: "Mix", files: songs.map(t => t.file)}]})
             player.receive({state: "stop", elapsed: 0})
-            player.expanded = ["Mix"]
+            player.expanded = "Mix"
         }
 
         function test_pageKeys() {

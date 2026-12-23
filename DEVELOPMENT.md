@@ -66,10 +66,10 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunn
 ```
 
 Locate the equivalent `qmltestrunner` path on other distributions. The checks
-exercise scrolling, page shortcuts, the song menu, volume controls, queue
-ordering, recent history and overlay animation. They do not verify compositor positioning,
-click-through behavior or Pyprland integration. Run those checks separately
-with permission to interact with the desktop.
+exercise tabs, scrolling, page shortcuts, the song menu, volume controls, queue
+ordering, recent history and overlay animation. They do not verify compositor
+positioning, click-through behavior or Pyprland integration. Run those checks
+separately with permission to interact with the desktop.
 
 For desktop-entry syntax:
 

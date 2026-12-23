@@ -36,7 +36,7 @@ Item {
             host.height = 510
             player.receive({library: songs, queue: songs.slice(0, 5), lists: catalog, history: {}, message: ""})
             player.receive({state: "play", current: songs[1], next_id: "102", mode: "off", shuffle: false, elapsed: 1, duration: 180, volume: 80})
-            player.expanded = ["Mix"]
+            player.expanded = "Mix"
             player.sortIndex = 4
             commands = []
             dismissed = 0

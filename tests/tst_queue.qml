@@ -35,12 +35,12 @@ Item {
             // Stopped: show full queue.
             player.receive({state: "stop", current: {}, next_id: "", mode: "off", shuffle: false, elapsed: 0, volume: 80})
             compare(ids(), ["10", "20", "30", "40", "50"])
-            compare(findChild(player, "tab-queue").text, "Queue 5")
+            compare(findChild(player, "tab-queue").hint, "Queue (5)")
 
             // Playing track 3 of 5 (repeat off): current at top, already-played hidden.
             player.receive({state: "play", current: songs[2], next_id: "40", mode: "off", shuffle: false, elapsed: 12, duration: 180, volume: 80})
             compare(ids(), ["30", "40", "50"])
-            compare(findChild(player, "tab-queue").text, "Queue 3")
+            compare(findChild(player, "tab-queue").hint, "Queue (3)")
 
             // Advancing to track 4 hides track 3 and puts track 4 at the top.
             player.receive({state: "play", current: songs[3], next_id: "50", mode: "off", shuffle: false, elapsed: 0, duration: 180, volume: 80})
