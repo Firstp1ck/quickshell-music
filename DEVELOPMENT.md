@@ -68,9 +68,10 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunn
 
 Locate the equivalent `qmltestrunner` path on other distributions. The checks
 exercise tabs, scrolling, page shortcuts, the song menu, volume controls, queue
-ordering, recent history and overlay animation. They do not verify compositor
-positioning, click-through behavior or Pyprland integration. Run those checks
-separately with permission to interact with the desktop.
+ordering, recent history, overlay animation and the setup form. One check fails
+when setup's colors, font or shared sizes differ from the player's. They do not
+verify compositor positioning, click-through behavior or Pyprland integration.
+Run those checks separately with permission to interact with the desktop.
 
 For desktop-entry syntax:
 
@@ -78,9 +79,10 @@ For desktop-entry syntax:
 desktop-file-validate desktop/quickshell-music.desktop
 ```
 
-The [README images](docs/images) render the real `Player.qml` component with
-fictional demo records under Qt's offscreen platform. They show interface
-states, not a connection to a live music collection or compositor behavior.
+The [README images](docs/images) render the real `Player.qml` and
+`SetupView.qml` components with fictional demo records under Qt's offscreen
+platform. They show interface states, not a connection to a live music
+collection or compositor behavior.
 
 ## Setup and persistence contract
 

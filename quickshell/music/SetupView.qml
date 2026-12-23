@@ -6,11 +6,18 @@ import QtQuick.Layouts
 
 Rectangle {
     id: root
-    color: "#11111b"
-    radius: 10
+    // Same values as Player.qml; tst_setup.qml compares the two.
+    readonly property color surface: "#11111b"
+    readonly property color primary: "#96d8ff"
     readonly property color ink: "#cdd6f4"
     readonly property color muted: "#a6adc8"
-    readonly property color accent: "#96d8ff"
+    readonly property color warning: "#f9e2af"
+    readonly property color hover: "#122646"
+    readonly property color selection: Qt.alpha(primary, 0.12)
+    readonly property color line: Qt.alpha(primary, 0.22)
+    readonly property string face: "JetBrainsMono Nerd Font"
+    readonly property int unit: 6
+    readonly property int body: 14
     property string configPath: ""
     property string message: "Checking your installation…"
     property bool failed: false
@@ -20,6 +27,9 @@ Rectangle {
     property bool receivedDefaults: false
     signal request(string action, var settings)
     signal cancel()
+    color: surface
+    radius: 10
+    border.color: primary
 
     function receive(data) {
         busy = false
@@ -51,27 +61,95 @@ Rectangle {
             downloads_enabled: moveDownloads.checked, install_app: install.checked})
     }
 
-    component Caption: Text {
+    component LabelText: Text {
         color: root.ink
-        font.family: "JetBrainsMono Nerd Font"
-        font.pixelSize: 13
-        wrapMode: Text.WordWrap
+        font.family: root.face
+        font.pixelSize: root.body
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        verticalAlignment: Text.AlignVCenter
+    }
+    component FieldLabel: LabelText {
+        Layout.topMargin: root.unit
+        color: root.muted
+        font.pixelSize: 12
     }
     component Entry: TextField {
-        color: root.ink
-        font.family: "JetBrainsMono Nerd Font"
-        font.pixelSize: 13
-        selectByMouse: true
+        id: field
+        Layout.fillWidth: true
         implicitHeight: 34
-        padding: 8
-        background: Rectangle { radius: 6; color: "#122646"; border.color: parent.activeFocus ? root.accent : "#33465b" }
+        leftPadding: 10
+        color: enabled ? root.ink : Qt.alpha(root.muted, 0.6)
+        font.family: root.face
+        font.pixelSize: root.body
+        selectByMouse: true
+        selectionColor: root.primary
+        selectedTextColor: root.surface
+        background: Rectangle {
+            radius: root.unit
+            color: "transparent"
+            border.color: field.activeFocus ? root.primary : root.line
+        }
     }
-    component Action: Button {
-        font.family: "JetBrainsMono Nerd Font"
+    component ActionButton: Button {
+        id: control
+        property bool selected: false
+        property bool outlined: false
+        property string hint: text
+        property bool symbol: false
+        implicitHeight: 32
+        implicitWidth: Math.max(34, contentItem.implicitWidth + (symbol ? 16 : 24))
+        padding: 0
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.name: hint
+        ToolTip.visible: hovered && hint !== text
+        ToolTip.delay: 500
+        ToolTip.text: hint
+        contentItem: LabelText {
+            text: control.text
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.NoWrap
+            font.bold: true
+            font.pixelSize: control.symbol ? 17 : 13
+            color: !control.enabled ? Qt.alpha(root.muted, 0.5) : control.selected || control.hovered ? root.primary : root.ink
+        }
+        background: Rectangle {
+            radius: root.unit
+            color: control.down ? root.line : control.hovered ? root.hover : control.selected ? root.selection : "transparent"
+            border.color: control.visualFocus ? root.primary : control.outlined ? root.line : "transparent"
+        }
+    }
+    component Option: CheckBox {
+        id: option
+        Layout.fillWidth: true
+        implicitHeight: 32
+        padding: 0
+        spacing: 10
+        hoverEnabled: true
+        font.family: root.face
         font.pixelSize: 13
-        padding: 10
-        contentItem: Text { text: parent.text; color: parent.enabled ? root.accent : root.muted; font: parent.font; horizontalAlignment: Text.AlignHCenter }
-        background: Rectangle { radius: 6; color: parent.hovered ? "#1d3856" : "#202b3b"; border.color: parent.activeFocus ? root.accent : "transparent" }
+        indicator: Rectangle {
+            y: (option.height - height) / 2
+            implicitWidth: 20
+            implicitHeight: 20
+            radius: root.unit
+            color: option.down ? root.line : option.hovered ? root.hover : option.checked ? root.selection : "transparent"
+            border.color: option.visualFocus ? root.primary : root.line
+            LabelText {
+                anchors.centerIn: parent
+                visible: option.checked
+                text: "\uf00c"
+                font.pixelSize: 12
+                color: option.enabled ? root.primary : Qt.alpha(root.muted, 0.6)
+            }
+        }
+        contentItem: LabelText {
+            leftPadding: option.indicator.width + option.spacing
+            text: option.text
+            font: option.font
+            color: !option.enabled ? Qt.alpha(root.muted, 0.6) : option.hovered ? root.primary : root.ink
+        }
     }
     FolderDialog {
         id: folder
@@ -84,103 +162,206 @@ Rectangle {
     Shortcut { sequence: "Escape"; enabled: !root.busy; onActivated: root.cancel() }
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 20
-        spacing: 10
+        anchors.margins: 16
+        spacing: root.unit
         RowLayout {
-            Image { source: "icon.svg"; sourceSize: Qt.size(32, 32); Layout.preferredWidth: 32; Layout.preferredHeight: 32 }
-            Caption { text: "Set up Quickshell Music"; font.pixelSize: 20; font.bold: true; Layout.fillWidth: true }
+            spacing: root.unit
+            Image {
+                source: Qt.resolvedUrl("icon.svg")
+                sourceSize: Qt.size(26, 26)
+                Layout.preferredWidth: 26
+                Layout.preferredHeight: 26
+            }
+            LabelText {
+                Layout.fillWidth: true
+                color: root.primary
+                font.bold: true
+                font.pixelSize: 17
+                text: "Set up Quickshell Music"
+            }
+            ActionButton {
+                objectName: "setup-cancel"
+                text: "\uf00d"
+                symbol: true
+                hint: "Cancel setup (Esc)"
+                enabled: !root.busy
+                onClicked: root.cancel()
+            }
         }
-        Caption { text: "Choose your library and how to run MPD. Your existing music and listening history stay in place."; Layout.fillWidth: true; color: root.muted }
+        LabelText {
+            Layout.fillWidth: true
+            color: root.muted
+            text: "Choose your library and how to run MPD. Your existing music and listening history stay in place."
+        }
+        Rectangle { Layout.fillWidth: true; Layout.topMargin: root.unit; implicitHeight: 1; color: root.line }
         ScrollView {
+            id: scroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth
             clip: true
             ColumnLayout {
-                width: parent.width
-                spacing: 8
-                Caption { text: "Music folder" }
+                // Leaves the scroll bar its own space, like the player's lists.
+                width: scroll.availableWidth - (scroll.contentHeight > scroll.height ? 12 : 0)
+                spacing: root.unit
+                FieldLabel { text: "Music folder" }
                 RowLayout {
-                    Layout.fillWidth: true
-                    Entry { id: music; objectName: "setup-music"; Layout.fillWidth: true; Accessible.name: "Music folder" }
-                    Action { text: "Browse…"; enabled: !root.busy; onClicked: folder.open() }
+                    spacing: root.unit
+                    Entry { id: music; objectName: "setup-music"; Accessible.name: "Music folder" }
+                    ActionButton { text: "Browse…"; outlined: true; implicitHeight: 34; enabled: !root.busy; onClicked: folder.open() }
                 }
-                Caption { text: "Playlist folder" }
-                Entry { id: playlists; Layout.fillWidth: true; Accessible.name: "Playlist folder" }
-                Caption { text: "MPD" }
+                FieldLabel { text: "Playlist folder" }
+                Entry { id: playlists; Accessible.name: "Playlist folder" }
+                FieldLabel { text: "MPD" }
                 ComboBox {
                     id: mode
                     objectName: "setup-mode"
                     Layout.fillWidth: true
+                    implicitHeight: 34
                     model: ["Use an existing MPD", "Set up MPD for me"]
                     enabled: !root.busy
-                    font.family: "JetBrainsMono Nerd Font"
-                    palette.button: "#202b3b"
-                    palette.buttonText: root.ink
-                    palette.text: root.ink
-                    palette.base: "#122646"
+                    font.family: root.face
+                    font.pixelSize: 13
+                    Accessible.name: "MPD"
                     onActivated: {
                         port.text = currentIndex === 1 ? "6601" : "6600"
                         if (currentIndex === 1) install.checked = true
                     }
+                    contentItem: LabelText {
+                        leftPadding: 10
+                        font: mode.font
+                        text: mode.displayText
+                        color: mode.enabled ? root.primary : Qt.alpha(root.muted, 0.6)
+                    }
+                    indicator: LabelText {
+                        x: mode.width - width - 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "\uf078"
+                        color: mode.enabled ? root.primary : Qt.alpha(root.muted, 0.6)
+                        font.pixelSize: 12
+                    }
+                    background: Rectangle {
+                        color: mode.hovered ? root.hover : root.surface
+                        radius: root.unit
+                        border.color: mode.visualFocus ? root.primary : root.line
+                    }
+                    delegate: ItemDelegate {
+                        id: choice
+                        required property string modelData
+                        required property int index
+                        width: ListView.view.width
+                        implicitHeight: 28
+                        leftPadding: 10
+                        highlighted: mode.highlightedIndex === index
+                        contentItem: LabelText {
+                            text: choice.modelData
+                            font: mode.font
+                            color: choice.highlighted ? root.primary : root.ink
+                        }
+                        background: Rectangle { radius: root.unit; color: choice.highlighted ? root.hover : "transparent" }
+                    }
+                    popup: Popup {
+                        y: mode.height + 2
+                        width: mode.width
+                        padding: 4
+                        topMargin: root.unit
+                        bottomMargin: root.unit
+                        contentItem: ListView {
+                            implicitHeight: contentHeight
+                            model: mode.popup.visible ? mode.delegateModel : null
+                            currentIndex: mode.highlightedIndex
+                            boundsBehavior: Flickable.StopAtBounds
+                        }
+                        background: Rectangle {
+                            radius: root.unit
+                            color: root.surface
+                            border.color: Qt.alpha(root.primary, 0.5)
+                        }
+                    }
                 }
-                Caption {
+                LabelText {
                     Layout.fillWidth: true
                     visible: mode.currentIndex === 1
-                    color: root.muted
+                    color: root.managedAvailable ? root.muted : root.warning
+                    font.pixelSize: 12
                     text: root.managedAvailable
                         ? "Installs a separate MPD user service using PipeWire, without sudo. It starts at login and keeps playing when you close the window. A stable copy of the app is installed for the service."
                         : "Managed MPD is missing from this installation. Use the AppImage or choose an existing MPD."
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Caption { text: "Host" }
-                    Entry { id: host; Layout.fillWidth: true; enabled: mode.currentIndex === 0; Accessible.name: "MPD host" }
-                    Caption { text: "Port" }
-                    Entry { id: port; objectName: "setup-port"; Layout.preferredWidth: 86; validator: IntValidator { bottom: 1; top: 65535 } Accessible.name: "MPD port" }
+                GridLayout {
+                    columns: 2
+                    columnSpacing: root.unit
+                    rowSpacing: root.unit
+                    FieldLabel { text: "Host" }
+                    FieldLabel { text: "Port" }
+                    Entry { id: host; objectName: "setup-host"; enabled: mode.currentIndex === 0; Accessible.name: "MPD host" }
+                    Entry {
+                        id: port
+                        objectName: "setup-port"
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 86
+                        validator: IntValidator { bottom: 1; top: 65535 }
+                        Accessible.name: "MPD port"
+                    }
                 }
-                CheckBox {
+                Option {
                     id: install
                     objectName: "setup-install"
+                    Layout.topMargin: root.unit
                     checked: true
                     enabled: mode.currentIndex === 0 && !root.busy
                     text: "Install an application menu entry and command"
-                    palette.windowText: root.ink
-                    font.family: "JetBrainsMono Nerd Font"
-                    font.pixelSize: 13
                 }
-                CheckBox {
+                Option {
                     id: moveDownloads
                     objectName: "setup-downloads"
                     text: "Move new completed audio downloads into my library"
-                    palette.windowText: root.ink
-                    font.family: "JetBrainsMono Nerd Font"
-                    font.pixelSize: 13
                 }
                 ColumnLayout {
                     visible: moveDownloads.checked
                     Layout.fillWidth: true
-                    Caption { text: "Downloads folder" }
-                    Entry { id: downloads; Layout.fillWidth: true; Accessible.name: "Downloads folder" }
-                    Caption { Layout.fillWidth: true; color: "#f9e2af"; text: "Files are moved, leaving no copy in Downloads. Existing files are excluded at activation. Requires ffprobe, fuser and GNU mv." }
+                    spacing: root.unit
+                    FieldLabel { Layout.topMargin: 0; text: "Downloads folder" }
+                    Entry { id: downloads; Accessible.name: "Downloads folder" }
+                    LabelText {
+                        Layout.fillWidth: true
+                        color: root.warning
+                        font.pixelSize: 12
+                        text: "Files are moved, leaving no copy in Downloads. Existing files are excluded at activation. Requires ffprobe, fuser and GNU mv."
+                    }
                 }
             }
         }
-        Caption {
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: root.line }
+        LabelText {
             objectName: "setup-message"
             Layout.fillWidth: true
             text: root.message
-            color: root.failed ? "#f9e2af" : root.muted
+            font.pixelSize: 13
+            color: root.failed ? root.warning : root.ink
         }
-        Caption { Layout.fillWidth: true; text: "Settings: " + root.configPath; color: root.muted; font.pixelSize: 11 }
+        LabelText {
+            Layout.fillWidth: true
+            visible: !!root.configPath
+            text: "Settings: " + root.configPath
+            wrapMode: Text.WrapAnywhere
+            color: root.muted
+            font.pixelSize: 11
+        }
         RowLayout {
             Layout.fillWidth: true
-            Action { text: "Cancel"; enabled: !root.busy; onClicked: root.cancel() }
+            spacing: root.unit
             Item { Layout.fillWidth: true }
-            Action { text: "Check connection"; enabled: !root.busy && !root.invalid && root.receivedDefaults; onClicked: root.submit("check") }
-            Action {
+            ActionButton {
+                text: "Check connection"
+                outlined: true
+                enabled: !root.busy && !root.invalid && root.receivedDefaults
+                onClicked: root.submit("check")
+            }
+            ActionButton {
                 objectName: "setup-finish"
                 text: mode.currentIndex === 1 ? "Install and start MPD" : "Finish setup"
+                selected: true
                 enabled: !root.busy && !root.invalid && root.receivedDefaults
                 onClicked: root.submit("save")
             }

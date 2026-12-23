@@ -7,10 +7,10 @@ FloatingWindow {
     id: window
     title: "Set up Quickshell Music"
     visible: true
-    implicitWidth: 700
-    implicitHeight: 680
+    implicitWidth: 660
+    implicitHeight: 640
     minimumSize: Qt.size(520, 440)
-    color: "#11111b"
+    color: setup.surface
     SetupView {
         id: setup
         parent: window.contentItem

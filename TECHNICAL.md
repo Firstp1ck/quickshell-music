@@ -61,7 +61,7 @@ journalctl --user -u quickshell-music-mpd.service -n 50
 ## First-run settings
 
 Open `~/.local/bin/quickshell-music --setup` to review setup. A missing config
-opens it automatically. Cancel leaves setup incomplete; invalid config is
+opens it automatically. Closing it leaves setup incomplete; invalid config is
 reported and preserved. Back up an invalid config before repairing or removing
 it. Deleting the config does not delete listening history, playlists or MPD state.
 
