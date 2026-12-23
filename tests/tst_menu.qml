@@ -93,7 +93,7 @@ Item {
             verify(targets.itemAt(1).enabled)
             verify(!targets.itemAt(2).enabled)
             pick(targets, "Drive")
-            compare(commands, [["playlist_move", {name: "Mix", index: 2, file: "s2.mp3", target: "Drive"}]])
+            compare(commands, [["playlist_move", {name: "Mix", index: 2, file: "s2.mp3", files: catalog[0].files, target: "Drive"}]])
             tryVerify(() => !menu.visible)
         }
 
@@ -111,7 +111,7 @@ Item {
             settle(menu)
             compare(labels(menu), ["Move song to…", "Remove from playlist"])
             pick(menu, "Remove from playlist")
-            compare(commands, [["playlist_remove", {name: "Mix", index: 40, file: "gone.mp3"}]])
+            compare(commands, [["playlist_remove", {name: "Mix", index: 40, file: "gone.mp3", files: catalog[0].files}]])
         }
 
         function test_library_and_queue_actions() {
@@ -206,6 +206,30 @@ Item {
             wait(300)
             fuzzyCompare(spot(), before, 1)
             compare(view.currentIndex, 7)
+
+            // Removing a song above both keeps the same songs in place.
+            const above = catalog.slice()
+            above[0] = {name: "Mix", files: lists[0].files.filter(file => file !== "s2.mp3")}
+            const top = () => player.rows[view.indexAt(1, view.contentY + 1)].file
+            const first = top()
+            player.receive({lists: above})
+            wait(300)
+            compare(top(), first)
+            compare(player.rows[view.currentIndex].file, "s6.mp3")
+
+            // A song that jumps to the front must not take the view along.
+            player.page = 0
+            player.sortIndex = 2
+            const played = {}
+            songs.forEach((song, i) => played[song.file] = {last: 100 - i, plays: 1})
+            player.receive({history: played})
+            waitForRendering(view)
+            view.positionViewAtIndex(20, ListView.Beginning)
+            const files = player.rows.map(row => row.file)
+            player.receive({history: Object.assign({}, played, {[files[20]]: {last: 500, plays: 1}})})
+            wait(300)
+            compare(player.rows[0].file, files[20])
+            compare(top(), files[19])
         }
 
         function test_menus_fit_minimum_window() {

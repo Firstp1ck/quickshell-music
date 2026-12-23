@@ -243,7 +243,7 @@ audio_output {{
         lists = lambda d: {entry["name"]: entry["files"] for entry in d["lists"]}
         self.assertEqual(lists(data), {name: [quoted, second, quoted], "Target": [second]})
 
-        send("playlist_move", dict(name=name, index=0, file=quoted, target="Target"))
+        send("playlist_move", dict(name=name, index=0, file=quoted, files=[quoted, second, quoted], target="Target"))
         until(lambda d: lists(d) == {name: [second, quoted], "Target": [second, quoted]})
         self.assertTrue(data["done"])
         self.assertIn("to Target", data["message"])
@@ -257,12 +257,15 @@ audio_output {{
         for arg, error in [(dict(index=1, file=quoted, target="Target"), "already in Target"),
                            (dict(index=0, file=quoted, target="Target"), "Playlist changed"),
                            (dict(index=5, file=quoted, target="Target"), "Playlist changed"),
+                           # The same song at the same place, but the list grew.
+                           (dict(index=0, file=second, files=[second], target="Target"), "Playlist changed"),
                            (dict(index=0, file=second, target=name), "different playlist"),
                            (dict(index=0, file=second, target="Gone"), "no longer exists"),
                            (dict(index=0, file=second, target="../bad"), "slashes"),
                            (dict(index=0, file=second), "Invalid playlist")]:
             with self.subTest(error=error, arg=arg):
-                send("playlist_move", dict(arg, name=name))
+                data["message"] = ""
+                send("playlist_move", dict(files=[second, quoted], name=name) | arg)
                 until(lambda d: error in d["message"])
                 self.assertFalse(data["done"])
                 self.assertEqual((source.read_bytes(), real.read_bytes()), saved)
@@ -277,12 +280,39 @@ audio_output {{
         send("playlist_add", dict(file="gone.wav", target=path.stem))
         until(lambda d: "no longer in the library" in d["message"])
         # A track missing from the library can still be cleaned up.
-        send("playlist_remove", dict(name=path.stem, index=1, file="gone.wav"))
+        send("playlist_remove", dict(name=path.stem, index=1, file="gone.wav", files=files(data)))
         until(lambda d: files(d) == self.files)
-        for file in self.files:
-            send("playlist_remove", dict(name=path.stem, index=0, file=file))
+        for index, file in enumerate(self.files):
+            send("playlist_remove", dict(name=path.stem, index=0, file=file, files=self.files[index:]))
         until(lambda d: files(d) == [])
         self.assertTrue(path.is_file())
+
+    def edit(self, code):
+        """Run code against the playlist functions, outside the panel process."""
+        code = "import os, music\nfrom music import *\n" + code
+        subprocess.run(["python3", "-c", code], env=dict(self.env, PYTHONPATH=str(SCRIPT.parent)), check=True, timeout=4)
+
+    def test_edit_keeps_changes_of_another_program(self):
+        path = self.make_playlist(self.files[:1])
+        self.edit(f"""
+edit = PlaylistEdit({path.stem!r})
+with edit.path.open("a") as stream: stream.write("../late.wav\\n")
+edit.take(0, {self.files[0]!r}, [{self.files[0]!r}])
+try: edit.write()
+except ValueError as exc: assert "another program" in str(exc)
+else: raise AssertionError("overwrote a newer playlist")
+assert playlist_files(edit.name) == [{self.files[0]!r}, "late.wav"]
+""")
+
+    def test_hash_file_is_not_saved_as_comment(self):
+        self.edit("""
+music.PLAYLISTS = MUSIC
+save("Queue", [{"file": "#1 hit.wav"}])
+assert playlist_files("Queue") == ["#1 hit.wav"]
+save("Other", [{"file": "x.wav"}])
+edit_playlists("playlist_add", {"file": "#1 hit.wav", "target": "Other"}, [{"file": "#1 hit.wav", "title": "Hit"}])
+assert playlist_files("Other") == ["x.wav", "#1 hit.wav"]
+""")
 
     def test_move_keeps_song_when_source_is_read_only(self):
         source = self.make_playlist(self.files)
@@ -295,7 +325,7 @@ audio_output {{
         folder.chmod(0o500)
         self.addCleanup(folder.chmod, 0o700)
         data, send, until = self.panel()
-        send("playlist_move", dict(name=source.stem, index=0, file=self.files[0], target="Target"))
+        send("playlist_move", dict(name=source.stem, index=0, file=self.files[0], files=self.files, target="Target"))
         until(lambda d: [entry["files"] for entry in d["lists"]] == [self.files, self.files[:1]])
         self.assertIn("now in both playlists", data["message"])
 
@@ -331,6 +361,15 @@ audio_output {{
         known = {t["id"] for t in data["queue"]}
         send("add_next", first)
         until(lambda d: len(d["queue"]) == 16 and d["next_id"] not in known)
+        added = data["next_id"]
+        # The latest request plays first and earlier ones follow in turn.
+        waiting = [t["id"] for t in data["queue"] if t["id"] in known and t["id"] != data["current"]["id"]][:2]
+        for song in waiting:
+            send("move_next", song)
+            until(lambda d: d["next_id"] == song)
+        for song in (*reversed(waiting), added):
+            send("next")
+            until(lambda d: d["current"]["id"] == song)
 
     def test_playlist_shuffle(self):
         files = self.files * 3

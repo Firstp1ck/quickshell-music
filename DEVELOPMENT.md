@@ -31,8 +31,9 @@ The two player windows share `Player.qml`. Each starts a Python `panel` process,
 sends one JSON array per input line and receives JSON updates on stdout.
 For example, `["volume", 65]` sets MPD volume. Keep volume values as integers
 from 0 through 100. Playlist edits (`playlist_add`, `playlist_move` and
-`playlist_remove`) take an object; moves and removals name the track by both
-index and file, so a stale selection is rejected. The `bar` mode emits Waybar
+`playlist_remove`) take an object. Moves and removals name the track by index and
+file and send the playlist's `files` as last received, so an edit of a playlist
+that changed meanwhile is rejected. The `bar` mode emits Waybar
 JSON, while `watch-volume` emits integer volume lines for the overlay.
 
 One history owner is chosen through a nonblocking file lock across player and

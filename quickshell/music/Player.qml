@@ -98,6 +98,7 @@ Rectangle {
         return stateInfo.mode === "repeat" ? tail.concat(queue.slice(0, index)) : tail
     }
     readonly property real duration: stateInfo.duration ?? 0
+    readonly property var rows: browsing ? results : page === 1 ? upcomingQueue : page === 2 ? playlistRows : recentRows
     readonly property var results: {
         const needle = search.text.trim().toLocaleLowerCase()
         const rows = (page === 4 ? favorites : library).filter(t =>
@@ -172,10 +173,12 @@ Rectangle {
             command("load_at", {name: item.name, index: item.position, file: item.file})
         }
     }
-    function openMenu(item, x, y) {
+    function openMenu(item, x, y, byKeyboard) {
         if (!online || !item || item.header || (item.missing && page !== 2)) return
         songMenu.track = item
         songMenu.page = page
+        songMenu.files = page === 2 ? lists.find(list => list.name === item.name)?.files ?? [] : []
+        songMenu.byKeyboard = !!byKeyboard
         songMenu.popup(root, x, y)
     }
     function sameRow(a, b) {
@@ -395,7 +398,9 @@ Rectangle {
         objectName: "songMenu"
         // Captured on opening, so a refresh of the list cannot retarget the menu.
         property var track: ({})
+        property var files: []
         property int page: 0
+        property bool byKeyboard: false
         readonly property bool inQueue: page === 1
         readonly property bool inPlaylist: page === 2
         readonly property bool local: !!track.file
@@ -404,6 +409,8 @@ Rectangle {
         // Without modal, the click that closes the menu would also play a row.
         modal: true
         dim: false
+        // Qt 6.8 does not give focus back to the list on its own.
+        onClosed: if (byKeyboard) view.forceActiveFocus()
         SongMenuItem {
             objectName: "menu-play"
             shown: songMenu.playable
@@ -436,7 +443,7 @@ Rectangle {
             exclude: songMenu.track.name ?? ""
             emptyText: "No other playlists"
             onChosen: name => root.command("playlist_move", {name: songMenu.track.name, index: songMenu.track.position,
-                                                             file: songMenu.track.file, target: name})
+                                                             file: songMenu.track.file, files: songMenu.files, target: name})
         }
         PlaylistMenu {
             objectName: "menu-add"
@@ -460,7 +467,7 @@ Rectangle {
             onTriggered: {
                 const track = songMenu.track
                 if (songMenu.inQueue) root.command("deleteid", track.id)
-                else root.command("playlist_remove", {name: track.name, index: track.position, file: track.file})
+                else root.command("playlist_remove", {name: track.name, index: track.position, file: track.file, files: songMenu.files})
             }
         }
     }
@@ -767,7 +774,7 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: root.browsing ? root.results : root.page === 1 ? root.upcomingQueue : root.page === 2 ? root.playlistRows : root.recentRows
+            model: root.rows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             function scrollBy(distance, keyboard) {
                 cancelFlick()
@@ -791,25 +798,59 @@ Rectangle {
                     view.scrollBy(-distance, false)
                 }
             }
-            // New rows reset the list to its first entry. Remember the row at
-            // the top, since pixel positions are estimates until laid out.
+            // New rows reset the list to its first entry. Remember the visible
+            // and selected songs, since their row numbers can change.
             function place() {
-                const row = indexAt(1, contentY + 1)
-                return {row: row, offset: row < 0 ? 0 : contentY - itemAtIndex(row).y,
-                        current: currentIndex, contentY: contentY}
+                const visible = []
+                for (let i = Math.max(0, indexAt(1, contentY + 1)); i < count; i++) {
+                    const item = itemAtIndex(i)
+                    if (!item || item.y >= contentY + height) break
+                    visible.push({index: i, offset: contentY - item.y})
+                }
+                return {rows: root.rows, atTop: atYBeginning, visible: visible, current: currentIndex}
+            }
+            // The row closest to its old number, because songs can repeat.
+            function find(old, index) {
+                const wanted = old[index]
+                const same = row => row && row.file === wanted.file && row.id === wanted.id
+                    && row.name === wanted.name && !row.header === !wanted.header
+                for (let step = 0; step < Math.max(old.length, count); step++) {
+                    if (same(root.rows[index - step])) return index - step
+                    if (same(root.rows[index + step])) return index + step
+                }
+                return -1
             }
             function restore(place) {
-                if (currentIndex !== place.current) currentIndex = Math.min(place.current, count - 1)
-                if (contentY === place.contentY || place.row < 0 || !count) return
-                const row = Math.min(place.row, count - 1)
-                positionViewAtIndex(row, ListView.Beginning)
-                const item = itemAtIndex(row)
-                if (item) contentY = Math.min(item.y + place.offset, originY + Math.max(0, contentHeight - height))
+                if (root.rows === place.rows || !count) return
+                if (place.current >= 0 && place.current < place.rows.length) {
+                    const row = find(place.rows, place.current)
+                    currentIndex = row < 0 ? Math.min(place.current, count - 1) : row
+                }
+                if (place.atTop) {
+                    positionViewAtBeginning()
+                    return
+                }
+                // Follow the row that moved least. The first one may have been
+                // removed, or sorted to the other end of the list.
+                let anchor = null
+                for (const old of place.visible) {
+                    const row = find(place.rows, old.index)
+                    const moved = Math.abs(row - old.index)
+                    if (row >= 0 && (!anchor || moved < anchor.moved)) anchor = {row: row, offset: old.offset, moved: moved}
+                }
+                if (!anchor) {
+                    if (!place.visible.length) return
+                    anchor = {row: Math.min(place.visible[0].index, count - 1), offset: place.visible[0].offset}
+                }
+                positionViewAtIndex(anchor.row, ListView.Beginning)
+                const item = itemAtIndex(anchor.row)
+                const end = originY + Math.max(0, contentHeight - height)
+                if (item) contentY = Math.max(originY, Math.min(item.y + anchor.offset, end))
             }
             function openCurrentMenu() {
                 if (!currentItem) return
                 const spot = currentItem.mapToItem(root, 40, rowHeight / 2)
-                root.openMenu(model[currentIndex], spot.x, spot.y)
+                root.openMenu(root.rows[currentIndex], spot.x, spot.y, true)
             }
             Keys.onMenuPressed: openCurrentMenu()
             Keys.onPressed: event => {

@@ -56,6 +56,12 @@ def playlist_path(name):
     return PLAYLISTS / (name + ".m3u8")
 
 
+def playlist_line(file):
+    line = os.path.relpath(MUSIC / file, PLAYLISTS)
+    # A leading # would turn the entry into a comment.
+    return ("./" if line.startswith("#") else "") + line + "\n"
+
+
 def save(name, queue):
     target = playlist_path(name)
     if not queue or any(not t["file"] for t in queue):
@@ -63,7 +69,7 @@ def save(name, queue):
     PLAYLISTS.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=PLAYLISTS) as temp:
         staged = Path(temp) / "playlist"
-        staged.write_text("#EXTM3U\n" + "".join(os.path.relpath(MUSIC / t["file"], PLAYLISTS) + "\n" for t in queue),
+        staged.write_text("#EXTM3U\n" + "".join(playlist_line(t["file"]) for t in queue),
                           encoding="utf-8")
         try:
             os.link(staged, target)
@@ -101,7 +107,7 @@ class PlaylistEdit:
         # Replacing a symlinked playlist must update its target, not the link.
         self.path = playlist_path(name).resolve()
         try:
-            data = self.path.read_bytes()
+            self.data = data = self.path.read_bytes()
         except FileNotFoundError:
             raise ValueError(f"Playlist {name} no longer exists") from None
         self.bom = codecs.BOM_UTF8 if data.startswith(codecs.BOM_UTF8) else b""
@@ -115,12 +121,16 @@ class PlaylistEdit:
             raise ValueError(f"{Path(file).stem} is already in {self.name}")
         if self.lines and not self.lines[-1].endswith(("\n", "\r")):
             self.lines[-1] += "\n"
-        self.lines += block or [os.path.relpath(MUSIC / file, PLAYLISTS) + "\n"]
+        self.lines += block or [playlist_line(file)]
 
-    def take(self, index, file):
-        """Remove one track and return its lines, including its #EXTINF."""
+    def take(self, index, file, files):
+        """Remove one track and return its lines, including its #EXTINF.
+
+        files is the whole playlist as the user saw it. The index and file alone
+        could match a duplicate that was inserted meanwhile.
+        """
         if (type(index) is not int or not 0 <= index < len(self.entries)
-                or self.entries[index][1] != file):
+                or self.entries[index][1] != file or [entry for _, entry in self.entries] != files):
             raise ValueError("Playlist changed. Select the track again.")
         start = stop = self.entries[index][0]
         if start and self.lines[start - 1].startswith("#EXTINF"):
@@ -137,6 +147,9 @@ class PlaylistEdit:
                 staged = Path(temp) / "playlist"
                 staged.write_bytes(self.bom + "".join(self.lines).encode())
                 shutil.copymode(self.path, staged)
+                # Another program may have saved the playlist since it was read.
+                if self.path.read_bytes() != self.data:
+                    raise ValueError(f"{self.name} was changed by another program. Try again.")
                 os.replace(staged, self.path)
         except OSError as exc:
             raise ValueError(f"Cannot update {self.name}: {exc.strerror}") from None
@@ -157,7 +170,7 @@ def edit_playlists(action, arg, library):
         return f"Added {title} to {target.name}"
     title = title or Path(file).stem
     source = PlaylistEdit(arg["name"])
-    block = source.take(arg.get("index"), file)
+    block = source.take(arg.get("index"), file, arg.get("files"))
     if action == "playlist_remove":
         source.write()
         return f"Removed {title} from {source.name}"
@@ -170,7 +183,7 @@ def edit_playlists(action, arg, library):
     try:
         source.write()
     except ValueError as exc:
-        raise ValueError(f"{exc}. {title} is now in both playlists.") from None
+        raise ValueError(f"{str(exc).rstrip('.')}. {title} is now in both playlists.") from None
     return f"Moved {title} to {target.name}"
 
 
@@ -235,7 +248,16 @@ def play_next(mpd, action, arg):
         mpd.call("moveid", song, position)
     if status["random"] == "1":
         # Shuffle ignores queue positions. MPD plays higher priorities first
-        # and resets the priority once the song starts.
+        # and resets the priority once the song starts. Lower earlier requests,
+        # lowest first, so that they follow this one instead of tying with it.
+        waiting = []
+        for key, value in mpd.call("playlistinfo"):
+            if key == "id":
+                queued = value
+            elif key == "prio" and queued != str(song):
+                waiting.append((int(value), queued))
+        for priority, queued in sorted(waiting):
+            mpd.call("prioid", max(1, priority - 1), queued)
         mpd.call("prioid", 255, song)
 
 
