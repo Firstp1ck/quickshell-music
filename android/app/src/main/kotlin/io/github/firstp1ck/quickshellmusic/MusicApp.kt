@@ -12,6 +12,7 @@ import io.github.firstp1ck.quickshellmusic.playback.PlaybackWriter
 import io.github.firstp1ck.quickshellmusic.playback.QueueRepository
 import io.github.firstp1ck.quickshellmusic.playlists.PlaylistImporter
 import io.github.firstp1ck.quickshellmusic.playlists.PlaylistRepository
+import io.github.firstp1ck.quickshellmusic.ui.CollectionWork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +31,9 @@ class MusicApp : Application() {
     val history by lazy { HistoryRepository(database) }
     val playlists by lazy { PlaylistRepository(database) }
     val playlistImporter by lazy { PlaylistImporter(contentResolver, database, folderReader, playlists) }
+    val collection by lazy {
+        CollectionWork(CoroutineScope(SupervisorJob() + Dispatchers.Default), folder, folderReader, scanner, playlistImporter)
+    }
     val queue by lazy { QueueRepository(database) }
     internal val playbackWriter by lazy {
         PlaybackWriter(CoroutineScope(SupervisorJob() + Dispatchers.IO), queue, history)

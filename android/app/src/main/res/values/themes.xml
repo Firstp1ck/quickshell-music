@@ -1,0 +1,8 @@
+<resources>
+    <!-- Shown until the interface draws. Matches the surface color in Theme.kt. -->
+    <color name="surface">#11111b</color>
+    <style name="Theme.Music" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:colorBackground">@color/surface</item>
+    </style>
+</resources>
