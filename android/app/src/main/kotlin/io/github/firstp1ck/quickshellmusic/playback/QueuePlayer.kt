@@ -19,6 +19,7 @@ import io.github.firstp1ck.quickshellmusic.data.PlaybackState
 import io.github.firstp1ck.quickshellmusic.data.RepeatMode
 import io.github.firstp1ck.quickshellmusic.library.LibraryRepository
 import io.github.firstp1ck.quickshellmusic.playlists.PlaylistRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +95,7 @@ internal class QueuePlayer(
     /** Number of the latest command. */
     private var asked = 0L
 
-    /** Waits for the files of a playlist that did not open in time. The next command cancels it. */
+    /** Goes on with a playlist whose files did not open in time. The next command cancels it. */
     private var lateStart: Job? = null
 
     /**
@@ -163,7 +164,6 @@ internal class QueuePlayer(
     suspend fun awaitCommands() {
         turns.withLock { }
         lateStart?.join()
-        turns.withLock { }
     }
 
     /** Whether the user wants music now. Also true while a call or a slow file interrupts it. */
@@ -285,15 +285,16 @@ internal class QueuePlayer(
     fun playPlaylist(id: Long, position: Int = 0, path: String? = null) = command { request ->
         val paths = pathsOf(id)
         if (path != null && paths.getOrNull(position) != path) return@command
-        startPlaylist(request, paths, shuffled = false) { places ->
+        val start = PlaylistStart(paths, shuffled = false) { places ->
             // A missing song is skipped, so the next one that exists starts.
             places.indexOfFirst { it >= position }.takeIf { it >= 0 } ?: places.lastIndex
         }
+        startPlaylist(request, start)
     }
 
     /** Replaces the queue with a playlist in random order. */
     fun shufflePlaylist(id: Long) = command { request ->
-        startPlaylist(request, pathsOf(id), shuffled = true) { places -> random.nextInt(places.size) }
+        startPlaylist(request, PlaylistStart(pathsOf(id), shuffled = true) { places -> random.nextInt(places.size) })
     }
 
     /** @param block gets the number of this command, see [asked] */
@@ -315,80 +316,100 @@ internal class QueuePlayer(
     private suspend fun pathsOf(playlist: Long): List<String> =
         playlists.playlists.first().find { it.id == playlist }?.paths.orEmpty()
 
-    /** @param opened the files of which one is known to open */
-    private suspend fun startPlaylist(
-        request: Long,
-        paths: List<String>,
-        shuffled: Boolean,
-        opened: Map<String, Uri>? = null,
-        start: (places: List<Int>) -> Int,
-    ) {
-        val available = library.documentUris(paths)
-        val songs = paths.withIndex().filter { it.value in available }
-        if (songs.isEmpty()) {
-            waitingEvents.trySend(PlayerEvent.NothingToPlay)
-            return
-        }
+    /** @property first picks the first song from the places in [paths] whose songs exist */
+    private class PlaylistStart(
+        val paths: List<String>,
+        val shuffled: Boolean,
+        val first: (places: List<Int>) -> Int,
+    )
+
+    /**
+     * The queue that a playlist becomes if one of its files opens.
+     *
+     * @property first null if no song of the playlist exists
+     * @property found where the songs were when [opens] was asked
+     */
+    private class Attempt(
+        val start: PlaylistStart,
+        val queue: PlayQueue,
+        val first: QueueRow?,
+        val found: Map<String, Uri>,
+        val opens: Deferred<Boolean>,
+    )
+
+    private suspend fun attempt(start: PlaylistStart): Attempt {
+        val found = library.documentUris(start.paths)
+        val songs = start.paths.withIndex().filter { it.value in found }
+        if (songs.isEmpty()) return Attempt(start, PlayQueue(), null, found, CompletableDeferred(false))
         val rows = songs.mapIndexed { rank, song -> QueueRow(nextRowId++, song.value, rank) }
-        val first = rows[start(songs.map { it.index })]
-        val new = PlayQueue(rows).let { if (shuffled) it.reshuffled(first.id, random) else it }
-        val order = new.order(shuffled)
+        val first = rows[start.first(songs.map { it.index })]
+        val new = PlayQueue(rows).let { if (start.shuffled) it.reshuffled(first.id, random) else it }
+        val order = new.order(start.shuffled)
         val place = order.indexOfFirst { it.id == first.id }
         val upcoming = order.drop(place) + if (repeat == RepeatMode.ALL) order.take(place) else emptyList()
         // A removed card or a lost permission makes every song unreadable. The player skips single ones.
-        if (opened != available) {
-            val answer = canOpenAny(upcoming.map { available.getValue(it.path) }.distinct())
-            val opens = withTimeoutOrNull(OPEN_FILES_MS) { answer.await() }
-            if (opens == null) {
-                // The user has done something else since, which a late start would undo.
-                if (request != asked) answer.cancel() else startLate(answer, paths, shuffled, available, start)
-                return
-            }
-            // The folder can have moved while the files were tried.
-            if (library.documentUris(paths) != available) return startPlaylist(request, paths, shuffled, start = start)
-            if (!opens) {
-                waitingEvents.trySend(PlayerEvent.NothingToPlay)
-                return
+        return Attempt(start, new, first, found, canOpenAny(upcoming.map { found.getValue(it.path) }.distinct()))
+    }
+
+    /** @param request the number of the command, see [asked] */
+    private suspend fun startPlaylist(request: Long, start: PlaylistStart) {
+        val attempt = attempt(start)
+        val opens = withTimeoutOrNull(OPEN_FILES_MS) { attempt.opens.await() }
+        if (opens != null && conclude(attempt, opens)) return
+        // The user has done something else since, which a late start would undo.
+        if (request == asked) startLate(attempt) else attempt.opens.cancel()
+    }
+
+    /**
+     * The queue stays until a file has opened, and other commands go on meanwhile.
+     *
+     * One job with one deadline until the end, however often the folder moves. So the next command
+     * can always cancel it, and [awaitCommands] sees it.
+     */
+    private fun startLate(first: Attempt) {
+        lateStart = scope.launch {
+            var attempt = first
+            try {
+                val concluded = withTimeoutOrNull(OPEN_FILES_LATE_MS) {
+                    while (true) {
+                        val opens = attempt.opens.await()
+                        turns.withLock {
+                            if (conclude(attempt, opens)) {
+                                publish()
+                                return@withTimeoutOrNull true
+                            }
+                            attempt = attempt(attempt.start)
+                        }
+                    }
+                }
+                if (concluded == null) waitingEvents.trySend(PlayerEvent.NothingToPlay)
+            } finally {
+                attempt.opens.cancel()
             }
         }
+    }
+
+    /** @return false if the folder has moved while the files were tried, so the answer means nothing */
+    private suspend fun conclude(attempt: Attempt, opens: Boolean): Boolean {
+        if (library.documentUris(attempt.start.paths) != attempt.found) return false
+        if (opens) replaceQueue(attempt) else waitingEvents.trySend(PlayerEvent.NothingToPlay)
+        return true
+    }
+
+    private fun replaceQueue(attempt: Attempt) {
+        val rows = attempt.queue.rows
         history = emptyList()
-        applyShuffle(shuffled)
+        applyShuffle(attempt.start.shuffled)
         if (repeat == RepeatMode.ONE) applyRepeat(RepeatMode.OFF)
         // Directly before the player gets it, because changing a mode reports the current row.
-        queue = new
-        player.setMediaItems(rows.map { item(it.id, it.path) }, queue.indexOf(first.id), 0)
+        queue = attempt.queue
+        player.setMediaItems(rows.map { item(it.id, it.path) }, queue.indexOf(checkNotNull(attempt.first).id), 0)
         applyShuffleOrder()
         prepareNextPass()
         playOn()
         save()
-        val skipped = paths.size - songs.size
+        val skipped = attempt.start.paths.size - rows.size
         if (skipped > 0) waitingEvents.trySend(PlayerEvent.SongsSkipped(skipped))
-    }
-
-    /** The queue stays until a file has opened, and other commands go on meanwhile. */
-    private fun startLate(
-        answer: Deferred<Boolean>,
-        paths: List<String>,
-        shuffled: Boolean,
-        tried: Map<String, Uri>,
-        start: (places: List<Int>) -> Int,
-    ) {
-        lateStart = scope.launch {
-            val opens = try {
-                withTimeoutOrNull(OPEN_FILES_LATE_MS) { answer.await() } ?: false
-            } finally {
-                answer.cancel()
-            }
-            // Its own command must not cancel it.
-            lateStart = null
-            command { request ->
-                when {
-                    opens -> startPlaylist(request, paths, shuffled, opened = tried, start)
-                    library.documentUris(paths) != tried -> startPlaylist(request, paths, shuffled, start = start)
-                    else -> waitingEvents.trySend(PlayerEvent.NothingToPlay)
-                }
-            }
-        }
     }
 
     // Not a child of the wait, because a file provider that hangs cannot be interrupted.

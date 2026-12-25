@@ -4,6 +4,9 @@ import android.os.Looper
 import io.github.firstp1ck.quickshellmusic.awaitOrFail
 import io.github.firstp1ck.quickshellmusic.data.RepeatMode
 import io.github.firstp1ck.quickshellmusic.library.NewFolder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -308,8 +311,9 @@ class PlaylistStartTest {
      *
      * @param before what the old file answers in the end
      * @param after what the file in the new place answers
+     * @param meanwhile runs after the move, before the old file answers
      */
-    private fun moveDuringLateStart(before: () -> Unit, after: () -> Unit) {
+    private fun moveDuringLateStart(before: () -> Unit, after: () -> Unit, meanwhile: () -> Unit = { }) {
         val answered = CountDownLatch(1)
         val moved = rig.app.documents.root("moved")
         rig.addFile(moved, "A.mp3", 60)
@@ -325,6 +329,7 @@ class PlaylistStartTest {
             }
         }
         rig.inBackground { rig.app.choose(moved, NewFolder.SAME_COLLECTION) }
+        meanwhile()
         answered.countDown()
     }
 
@@ -342,5 +347,70 @@ class PlaylistStartTest {
         rig.until { rig.queued == listOf("B.mp3") }
         rig.andPlay { }
         assertEquals(emptyList<PlayerEvent>(), rig.events)
+    }
+
+    /** Moves the folder while a playlist waits longer than usual, and waits until the file in the new place is tried. */
+    private fun waitForMovedFile(answered: CountDownLatch, meanwhile: () -> Unit = { }) {
+        val asked = CountDownLatch(1)
+        moveDuringLateStart(
+            before = { throw FileNotFoundException() },
+            after = {
+                asked.countDown()
+                answered.awaitOrFail()
+            },
+            meanwhile,
+        )
+        rig.until { asked.count == 0L }
+    }
+
+    @Test
+    fun `leaving the screen also waits for a file that is slow again after the folder moved`() {
+        val answered = CountDownLatch(1)
+        var finished = false
+        waitForMovedFile(answered) {
+            CoroutineScope(Dispatchers.Main).launch {
+                rig.queue.awaitCommands()
+                finished = true
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS + 1_000))
+        rig.andSettle { saveNow() }
+        assertFalse(finished)
+        answered.countDown()
+        rig.until { finished }
+        assertEquals(listOf("B.mp3"), rig.queued)
+    }
+
+    @Test
+    fun `a command cancels a late start that tries the file in the new place`() {
+        val answered = CountDownLatch(1)
+        waitForMovedFile(answered)
+        rig.queue.add("A.mp3")
+        answered.countDown()
+        rig.until { rig.queued.size == 2 }
+        rig.andSettle { saveNow() }
+        assertEquals(listOf("A.mp3", "A.mp3"), rig.queued)
+    }
+
+    @Test
+    fun `a folder move gives a late start no more time`() {
+        val answered = CountDownLatch(1)
+        val moved = rig.app.documents.root("moved")
+        rig.addFile(moved, "A.mp3", 60)
+        rig.addFile(moved, "B.mp3", 60)
+        var asked = false
+        tapSlowPlaylist {
+            if (!asked) {
+                asked = true
+                answered.awaitOrFail()
+            }
+        }
+        rig.inBackground { rig.app.choose(moved, NewFolder.SAME_COLLECTION) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_LATE_MS))
+        rig.until { rig.events.isNotEmpty() || rig.queued != listOf("A.mp3") }
+        answered.countDown()
+        rig.andSettle { saveNow() }
+        assertEquals(listOf(PlayerEvent.NothingToPlay), rig.events)
+        assertEquals(listOf("A.mp3"), rig.queued)
     }
 }
