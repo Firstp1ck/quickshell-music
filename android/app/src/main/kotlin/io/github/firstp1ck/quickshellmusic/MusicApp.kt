@@ -8,6 +8,7 @@ import io.github.firstp1ck.quickshellmusic.library.LibraryRepository
 import io.github.firstp1ck.quickshellmusic.library.LibraryScanner
 import io.github.firstp1ck.quickshellmusic.library.TagReader
 import io.github.firstp1ck.quickshellmusic.playback.HistoryRepository
+import io.github.firstp1ck.quickshellmusic.playback.PlaybackWriter
 import io.github.firstp1ck.quickshellmusic.playback.QueueRepository
 import io.github.firstp1ck.quickshellmusic.playlists.PlaylistImporter
 import io.github.firstp1ck.quickshellmusic.playlists.PlaylistRepository
@@ -30,6 +31,9 @@ class MusicApp : Application() {
     val playlists by lazy { PlaylistRepository(database) }
     val playlistImporter by lazy { PlaylistImporter(contentResolver, database, folderReader, playlists) }
     val queue by lazy { QueueRepository(database) }
+    internal val playbackWriter by lazy {
+        PlaybackWriter(CoroutineScope(SupervisorJob() + Dispatchers.IO), queue, history)
+    }
 
     /** Set by the playback service while it runs. See [FolderRepository] for what it has to guarantee. */
     @Volatile

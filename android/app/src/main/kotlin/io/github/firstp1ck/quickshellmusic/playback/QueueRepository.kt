@@ -4,6 +4,9 @@ import androidx.room.withTransaction
 import io.github.firstp1ck.quickshellmusic.data.MusicDatabase
 import io.github.firstp1ck.quickshellmusic.data.PlaybackState
 import io.github.firstp1ck.quickshellmusic.data.QueueEntryRow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * A queued song. The same [path] can be queued twice, so [id] identifies the row.
@@ -25,6 +28,9 @@ data class SavedQueue(val generation: Long, val rows: List<QueueRow>, val state:
 /** Stores the queue for the playback service, which owns it. */
 class QueueRepository(private val database: MusicDatabase) {
     private val dao = database.queue()
+
+    /** Changes with every folder choice, also when the current folder is chosen again. */
+    val generation: Flow<Long> = database.folder().observe().map { it?.generation ?: 0 }.distinctUntilChanged()
 
     suspend fun load(): SavedQueue = database.withTransaction {
         val rows = dao.rows()

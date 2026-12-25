@@ -93,7 +93,7 @@ class FakeDocuments : DocumentsProvider() {
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         check(mode == "r")
-        val node = nodes[documentId] ?: throw FileNotFoundException()
+        val node = nodes[documentId] ?: throw FileNotFoundException("Missing file for $documentId")
         opened += node.name!!
         onOpen(node)
         val content = File(context!!.cacheDir, "content-$documentId")

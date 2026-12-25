@@ -103,7 +103,7 @@ class TestApp : ExternalResource() {
     fun breakTags(node: FakeDocuments.Node) =
         ShadowMediaMetadataRetriever.addException(source(node), RuntimeException("not audio"))
 
-    private fun source(node: FakeDocuments.Node) = DataSource.toDataSource(node.id)
+    private fun source(node: FakeDocuments.Node) = DataSource.toDataSource(node.content?.let(::String) ?: node.id)
 
     companion object {
         const val TITLE = MediaMetadataRetriever.METADATA_KEY_TITLE
@@ -113,6 +113,8 @@ class TestApp : ExternalResource() {
     }
 }
 
-fun test(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(30_000, block) }
+fun test(block: suspend CoroutineScope.() -> Unit) = read(block)
+
+fun <T> read(block: suspend CoroutineScope.() -> T): T = runBlocking { withTimeout(30_000, block) }
 
 fun CountDownLatch.awaitOrFail() = check(await(10, TimeUnit.SECONDS)) { "Nothing happened within 10 seconds" }
