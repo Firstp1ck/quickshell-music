@@ -22,10 +22,12 @@ sha256sum "$bundle" > "$bundle.sha256"
 assets=("$image" "$image.sha256" "$bundle" "$bundle.sha256" "$apk" "$apk.sha256")
 # Fail before uploading rather than exceed GitHub's per-asset limit.
 [[ $(stat -c %s "$bundle") -lt 2147483648 ]]
-# release.sh can move an unpublished tag while a run waits for approval or before
-# its failed jobs are rerun. That run must not publish its files under the new tag.
-# Local runs have no GITHUB_SHA.
-if [[ -n ${GITHUB_SHA:-} ]]; then
+# release.sh can move an unpublished tag while a run waits for approval, before its
+# failed jobs are rerun or during the upload. That run must not publish its files
+# under the new tag. Local runs have no GITHUB_SHA.
+check_tag() {
+    [[ -n ${GITHUB_SHA:-} ]] || return 0
+    local refs commit
     refs=$(timeout 60 git -C "$repo" ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}") ||
         { echo "Cannot read tag $tag from origin" >&2; exit 1; }
     # An annotated tag names its commit in the peeled ^{} entry.
@@ -36,7 +38,8 @@ if [[ -n ${GITHUB_SHA:-} ]]; then
     [[ -n $commit ]] || { echo "Tag $tag is missing on origin" >&2; exit 1; }
     [[ $commit == "$GITHUB_SHA" ]] ||
         { echo "Tag $tag now points to $commit, but this run built $GITHUB_SHA. Nothing was published." >&2; exit 1; }
-fi
+}
+check_tag
 existing=$(gh api 'repos/{owner}/{repo}/releases' --jq ".[] | select(.tag_name == \"$tag\") | .draft")
 if [[ -n $existing ]]; then
     [[ $existing == true ]] || { echo 'Refusing to replace a published release' >&2; exit 1; }
@@ -52,5 +55,6 @@ for expected in "${assets[@]}"; do
         exit 1
     }
 done
+check_tag
 gh release edit "$tag" --draft=false --notes-file "$notes"
 gh release view "$tag" --json url,isDraft,assets

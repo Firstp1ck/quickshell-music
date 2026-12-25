@@ -54,7 +54,9 @@ case "$1" in
                     if [ -f "$asset" ] && [ "$asset" != "${OMIT_ASSET:-}" ]; then
                         printf '%s\\n' "$asset"
                     fi
-                done > "$UPLOADED_ASSETS" ;;
+                done > "$UPLOADED_ASSETS"
+                test -z "${MOVE_TAG_TO:-}" ||
+                    git -C "$MOVE_TAG_IN" push -q -f origin "$MOVE_TAG_TO:refs/tags/v0.1.0" ;;
             view) cat "$UPLOADED_ASSETS" ;;
             edit) touch "$PUBLISHED" ;;
             *) exit 2 ;;
@@ -236,6 +238,18 @@ esac
                 self.git("tag", "-f", *options, "v0.1.0", head)
                 self.git("push", "-f", "origin", "v0.1.0")
                 self.assert_tag_refused(kind, f"Tag v0.1.0 now points to {head}", built)
+
+    def test_tag_moved_during_the_upload_leaves_a_draft(self):
+        built = self.tag_commit()
+        (self.checkout / "releases/v0.1.0.md").write_text("New notes\n")
+        self.git("commit", "-am", "Fix the release")
+        fixed = self.git("rev-parse", "HEAD").stdout.strip()
+        dist = self.root / "during"
+        result = self.publish("true", dist, GITHUB_SHA=built, MOVE_TAG_IN=str(self.checkout), MOVE_TAG_TO=fixed)
+        self.assertTrue((dist / "uploaded").exists())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"Tag v0.1.0 now points to {fixed}", result.stderr)
+        self.assertFalse((dist / "published").exists())
 
     def test_missing_or_unreadable_remote_tag_is_not_published(self):
         built = self.tag_commit()
