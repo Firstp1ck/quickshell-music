@@ -1,6 +1,7 @@
 package io.github.firstp1ck.quickshellmusic.playback
 
 import android.app.Application
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.Service
 import android.content.ComponentName
@@ -17,6 +18,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.firstp1ck.quickshellmusic.FakeDocuments
 import io.github.firstp1ck.quickshellmusic.MusicApp
 import io.github.firstp1ck.quickshellmusic.R
+import io.github.firstp1ck.quickshellmusic.awaitOrFail
 import io.github.firstp1ck.quickshellmusic.data.RepeatMode
 import io.github.firstp1ck.quickshellmusic.library.NewFolder
 import io.github.firstp1ck.quickshellmusic.read
@@ -43,6 +45,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 
 /** The service as Android runs it, and the screen's connection to it. */
 @OptIn(UnstableApi::class)
@@ -258,5 +261,88 @@ class PlaybackServiceTest {
         until { events.isNotEmpty() }
         assertEquals(listOf<PlayerEvent>(PlayerEvent.NothingToPlay), events)
         collecting.cancel()
+    }
+
+    private val released: Int get() = shadowOf(app).unboundServiceConnections.size
+
+    /** Holds every file open until the result is counted down. */
+    private fun slowFiles() = CountDownLatch(1).also { opened -> documents.onOpen = { opened.awaitOrFail() } }
+
+    private fun playlist(vararg paths: String): Long = read {
+        app.playlists.create("mix", paths.toList())
+        app.playlists.playlists.first().single().id
+    }
+
+    @Test
+    fun `a slow command still finishes after the screen has gone`() {
+        val id = playlist("A.mp3", "B.mp3")
+        client.setRepeat(RepeatMode.ALL)
+        val opened = slowFiles()
+        client.playPlaylist(id)
+        client.disconnect()
+        repeat(50) { until { true } }
+        assertEquals(0, released)
+
+        // The screen returns meanwhile.
+        client.connect()
+        client.add("A.mp3")
+        opened.countDown()
+        until { released == 1 }
+        until { client.state.value!!.queue.size == 3 }
+        assertTrue(client.state.value!!.playing)
+        client.disconnect()
+        until { released == 2 }
+    }
+
+    @Test
+    fun `the screen's connection is needed until the music keeps the service alive`() {
+        val intent = Intent(app, PlaybackService::class.java).setAction(PlaybackService.ACTION_BIND_SCREEN)
+        val binder = service.onBind(intent) as PlaybackService.LocalBinder
+        client.setRepeat(RepeatMode.ALL)
+        client.addAndPlay("A.mp3")
+        var atRelease: Notification? = null
+        val waiting = CoroutineScope(Dispatchers.Main.immediate).launch {
+            binder.awaitCommands()
+            atRelease = notification
+        }
+        until { waiting.isCompleted }
+        assertNotNull(atRelease)
+    }
+
+    @Test
+    fun `commands given before the connection stands still run after the screen has gone`() {
+        val late = PlaybackClient(app)
+        late.connect()
+        late.add("A.mp3")
+        late.disconnect()
+        until { released == 1 }
+        until { client.state.value!!.queue.size == 1 }
+    }
+
+    @Test
+    fun `a command that never finishes does not hold the service forever`() {
+        val id = playlist("A.mp3")
+        val opened = slowFiles()
+        client.playPlaylist(id)
+        client.disconnect()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FINISH_COMMANDS_MS - 1_000))
+        assertEquals(0, released)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+        assertEquals(1, released)
+        opened.countDown()
+    }
+
+    @Test
+    fun `music pauses when Android refuses to protect the service`() {
+        shadowOf(service as Service)
+            .setThrowInStartForeground(ForegroundServiceStartNotAllowedException("not now"))
+        client.setRepeat(RepeatMode.ALL)
+        client.addAndPlay("A.mp3")
+        assertTrue(client.state.value!!.playing)
+        until { !client.state.value!!.playing }
+        read { app.playbackWriter.flush() }
+        assertEquals(client.state.value!!.currentRowId, read { app.queue.load() }.state.currentRowId)
+        client.disconnect()
+        until { released == 1 }
     }
 }

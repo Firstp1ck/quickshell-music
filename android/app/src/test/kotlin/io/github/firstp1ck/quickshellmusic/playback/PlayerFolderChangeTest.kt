@@ -150,4 +150,23 @@ class PlayerFolderChangeTest {
         rig.andSettle { add("C.mp3") }
         assertEquals(listOf("C.mp3"), rig.stored().rows.map { it.path })
     }
+
+    @Test
+    fun `an ended service is not used again but its last save is waited for`() {
+        play()
+        rig.listen(3_000)
+        rig.restart {
+            val ended = rig.queue
+            // Shows any use of the released player.
+            rig.player.playWhenReady = true
+            var stored: SavedQueue? = null
+            rig.inBackground {
+                ended.stopForFolderChange()
+                stored = rig.app.queue.load()
+            }
+            assertTrue(rig.player.playWhenReady)
+            assertEquals(3_000L, stored!!.state.positionMs)
+        }
+        assertEquals(3_000L, rig.queue.positionMs)
+    }
 }

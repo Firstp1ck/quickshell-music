@@ -70,6 +70,7 @@ internal class QueuePlayer(
     )
     private val mutableJumps = MutableStateFlow(0)
 
+    private var released = false
     private var collection = 0L
     private var nextRowId = 1L
     private var listenId = 0L
@@ -115,6 +116,7 @@ internal class QueuePlayer(
     /** Saves the state and releases the player. */
     fun release() {
         if (state.value != null) save()
+        released = true
         timer.removeCallbacksAndMessages(null)
         scope.cancel()
         player.release()
@@ -127,12 +129,17 @@ internal class QueuePlayer(
      */
     suspend fun stopForFolderChange() = withContext(Dispatchers.Main) {
         turns.withLock {
-            halt()
-            save()
-            publish()
+            if (!released) {
+                halt()
+                save()
+                publish()
+            }
             writer.flush()
         }
     }
+
+    /** Returns when every command given before has finished or was cancelled by [release]. */
+    suspend fun awaitCommands() = turns.withLock { }
 
     /** Whether the user wants music now. Also true while a call or a slow file interrupts it. */
     val isWanted: Boolean get() = player.playWhenReady
