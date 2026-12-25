@@ -7,6 +7,7 @@ coroutines = "1.11.0"
 media3 = "1.11.2"
 composeBom = "2026.12.00"
 activityCompose = "1.13.1"
+lifecycle = "2.10.0"
 robolectric = "4.18.1"
 junit = "4.13.2"
 androidxTestCore = "1.7.0"
@@ -21,6 +22,8 @@ media3-session = { module = "androidx.media3:media3-session", version.ref = "med
 media3-test-utils = { module = "androidx.media3:media3-test-utils-robolectric", version.ref = "media3" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 junit = { module = "junit:junit", version.ref = "junit" }
