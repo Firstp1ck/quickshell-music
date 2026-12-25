@@ -166,7 +166,10 @@ internal class QueuePlayer(
         command { player.pause() }
     }
 
-    fun seekTo(positionMs: Long) = command { player.seekTo(positionMs) }
+    /** @param rowId the row this was meant for. If another one is current by then, nothing happens. */
+    fun seekTo(positionMs: Long, rowId: Long? = null) = command {
+        if (rowId == null || rowId == current?.id) player.seekTo(positionMs)
+    }
 
     /** Plays the next song. After the last one, playback ends unless a repeat mode is on. */
     fun next() = command {

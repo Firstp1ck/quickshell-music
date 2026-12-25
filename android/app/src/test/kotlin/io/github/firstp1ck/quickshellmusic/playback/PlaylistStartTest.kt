@@ -197,6 +197,23 @@ class PlaylistStartTest {
     }
 
     @Test
+    fun `a seek that waited does not move the song that came meanwhile`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        val id = rig.playlist("B.mp3")
+        val opened = CountDownLatch(1)
+        rig.app.documents.onOpen = { if (it.name == "B.mp3") opened.awaitOrFail() }
+        rig.queue.playPlaylist(id)
+        rig.queue.seekTo(30_000, rig.row("A.mp3"))
+        opened.countDown()
+        rig.until { rig.currentPath == "B.mp3" }
+        rig.andPlay { }
+        assertTrue(rig.queue.positionMs < 30_000)
+        rig.andPlay { seekTo(30_000, rig.row("B.mp3")) }
+        assertTrue(rig.queue.positionMs >= 30_000)
+    }
+
+    @Test
     fun `a song that cannot be opened is tried once, however often it is listed`() {
         rig.songs("A.mp3")
         val id = rig.playlist(*Array(500) { "A.mp3" })

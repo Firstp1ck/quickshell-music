@@ -44,6 +44,9 @@ class FolderRepository(
     /** The chosen folder, or null before the first choice. */
     val folder: Flow<Uri?> = database.folder().observe().map { it?.let { row -> Uri.parse(row.treeUri) } }.distinctUntilChanged()
 
+    /** Changes with every choice. */
+    suspend fun generation(): Long = database.folder().get()?.generation ?: 0
+
     /** Whether to ask if [tree] holds the same collection. Not needed for the first folder or the current one. */
     suspend fun isOtherFolder(tree: Uri): Boolean =
         database.folder().get().let { it != null && it.treeUri != tree.toString() }

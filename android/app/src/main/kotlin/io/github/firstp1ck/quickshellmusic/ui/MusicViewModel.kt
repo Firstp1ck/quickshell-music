@@ -272,9 +272,11 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
 
     /** Closes the question only when the queue was saved. */
     fun saveQueue(name: String) = edit {
-        val paths = player.state.value?.queue.orEmpty().map { it.path }
+        val generation = app.folder.generation()
+        // Not the player's queue, which can still be the one of an old collection.
+        val paths = app.playbackWriter.load().rows.map { it.path }
         val trimmed = name.trim()
-        val result = app.playlists.create(trimmed, paths)
+        val result = app.playlists.create(trimmed, paths, generation)
         mutableNameError.value = result.message
         if (result == PlaylistResult.DONE) {
             closeOverlay()

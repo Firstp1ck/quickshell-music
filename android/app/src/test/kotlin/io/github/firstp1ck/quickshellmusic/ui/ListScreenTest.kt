@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -114,6 +115,20 @@ class ListScreenTest : ScreenTest() {
         compose.waitForIdle()
         see("0:00")
         compose.runOnIdle { other.disconnect() }
+    }
+
+    @Test
+    fun `save queue does not save a queue that is gone`() {
+        openWith("A.mp3") { queued("A.mp3") }
+        tap(R.string.queue)
+        row("A")
+        // As right after a change to another collection, which the player has not heard of yet.
+        test { app.queue.save(app.queue.load().collection, emptyList(), PlaybackState()) }
+        tap(R.string.save_queue)
+        find(hasSetTextAction()).performTextReplacement("Old")
+        find(hasText(text(R.string.save)) and hasClickAction()).performClick()
+        see(R.string.playlist_no_songs)
+        test { assertEquals(emptySet<String>(), playlistsByName().keys) }
     }
 
     @Test

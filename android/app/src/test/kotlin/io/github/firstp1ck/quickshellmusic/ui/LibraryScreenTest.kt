@@ -85,6 +85,8 @@ class LibraryScreenTest : ScreenTest() {
         until { favorites().size == 2 }
         tap(R.string.favorites)
         waitUntilGone(isRow("B"))
+        row("A")
+        row("C")
         assertEquals(listOf("A", "C"), rows("A", "B", "C"))
         search("c")
         waitUntilGone(isRow("A"))

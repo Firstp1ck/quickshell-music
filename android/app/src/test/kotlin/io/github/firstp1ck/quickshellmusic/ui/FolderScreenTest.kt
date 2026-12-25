@@ -2,6 +2,7 @@ package io.github.firstp1ck.quickshellmusic.ui
 
 import android.net.Uri
 import androidx.compose.ui.test.hasText
+import androidx.lifecycle.ViewModelProvider
 import io.github.firstp1ck.quickshellmusic.R
 import io.github.firstp1ck.quickshellmusic.library.FolderError
 import io.github.firstp1ck.quickshellmusic.library.ScanResult
@@ -239,8 +240,8 @@ class FolderScreenTest : ScreenTest() {
         documents.nodes[root.id] = root
         documents.nodes.remove(documents.find("A.mp3").id)
         tap("A")
-        // The queue is stored once the song is in it, and the failure follows.
-        until { read { app.queue.load() }.rows.size == 1 }
+        val model = ViewModelProvider(activity.get())[MusicViewModel::class.java]
+        until { model.notices.value.error != null }
         compose.waitForIdle()
         assertTrue(isShown(hasText(text(R.string.error_folder_missing))))
         assertFalse(isShown(hasText(text(R.string.song_failed, "A"))))

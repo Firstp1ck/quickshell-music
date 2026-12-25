@@ -246,7 +246,7 @@ class PlaybackServiceTest {
         until { ticks.size > seen }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
         assertEquals(seen + 1, ticks.size)
-        client.seekTo(12_000)
+        client.seekTo(12_000, client.state.value!!.currentRowId)
         until { ticks.last() == 12_000L }
         client.disconnect()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))

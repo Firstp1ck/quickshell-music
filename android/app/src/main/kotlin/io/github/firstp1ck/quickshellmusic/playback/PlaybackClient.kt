@@ -96,7 +96,8 @@ class PlaybackClient(context: Context) {
 
     fun previous() = send { previous() }
 
-    fun seekTo(positionMs: Long) = send { seekTo(positionMs) }
+    /** Does nothing if another row than [rowId] is current by then. */
+    fun seekTo(positionMs: Long, rowId: Long?) = send { seekTo(positionMs, rowId) }
 
     fun setShuffle(on: Boolean) = send { setShuffle(on) }
 

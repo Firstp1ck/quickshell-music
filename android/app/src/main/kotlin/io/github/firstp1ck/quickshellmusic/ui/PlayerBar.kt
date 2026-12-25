@@ -180,8 +180,7 @@ private fun SeekBar(now: NowPlaying, player: PlaybackClient, modifier: Modifier 
                 enabled = length != null,
                 onValueChangeFinished = {
                     drag.dragging = false
-                    // The bar follows the player with a delay, so the player is asked which row it is on.
-                    if (player.state.value?.currentRowId == now.rowId) drag.target?.let { player.seekTo(it.toLong()) }
+                    drag.target?.let { player.seekTo(it.toLong(), now.rowId) }
                 },
                 thumb = {
                     Box(Modifier.size(14.dp).background(if (length == null) Palette.disabled else Palette.primary, CircleShape))
