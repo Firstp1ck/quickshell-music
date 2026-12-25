@@ -122,7 +122,8 @@ jobs:
     # Runs for one tag share a draft. An old upload must end before the next run checks and replaces it.
     concurrency:
       group: publish-${{ inputs.release_tag }}
-      cancel-in-progress: false
+      # Otherwise a third run would cancel the waiting one, even if only that one may publish.
+      queue: max
     permissions:
       contents: write
       actions: read
