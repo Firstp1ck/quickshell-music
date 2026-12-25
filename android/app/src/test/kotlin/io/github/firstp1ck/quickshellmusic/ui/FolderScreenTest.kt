@@ -184,8 +184,11 @@ class FolderScreenTest : ScreenTest() {
 
     @Test
     fun `the library is read once per start of the app, however often its screen opens`() {
-        openWithData()
-        row("A")
+        openWith("A.mp3") {
+            // Added after the fixture's scan, so only the app's own scan at its start can find it.
+            documents.file(checkNotNull(app.folder.folder.first()), "New.mp3").content = SONG
+        }
+        row("New")
         until { app.scanner.state.value is ScanResult.Finished }
         val scan = app.scanner.latest
         rotate()
