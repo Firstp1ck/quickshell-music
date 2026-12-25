@@ -100,6 +100,8 @@ class TestApp : ExternalResource() {
     }
 }
 
-fun test(block: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(30_000, block) }
+fun test(block: suspend CoroutineScope.() -> Unit) = read(block)
+
+fun <T> read(block: suspend CoroutineScope.() -> T): T = runBlocking { withTimeout(30_000, block) }
 
 fun CountDownLatch.awaitOrFail() = check(await(10, TimeUnit.SECONDS)) { "Nothing happened within 10 seconds" }

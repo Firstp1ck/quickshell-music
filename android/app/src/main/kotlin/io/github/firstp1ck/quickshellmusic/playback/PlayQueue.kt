@@ -1,0 +1,74 @@
+package io.github.firstp1ck.quickshellmusic.playback
+
+import kotlin.random.Random
+
+/**
+ * The queue in both orders. Every edit returns a new queue whose shuffle order is complete.
+ *
+ * Edits keep both orders up to date even while shuffle is off, because the database stores both.
+ */
+internal class PlayQueue(val rows: List<QueueRow> = emptyList()) {
+    private val shuffled = rows.sortedBy { it.shufflePosition }
+
+    /** Positions in [rows], in shuffle order. */
+    fun shuffleOrder(): IntArray {
+        val positions = rows.withIndex().associate { (index, row) -> row.id to index }
+        return IntArray(rows.size) { positions.getValue(shuffled[it].id) }
+    }
+
+    fun order(shuffle: Boolean): List<QueueRow> = if (shuffle) shuffled else rows
+
+    operator fun get(id: Long): QueueRow? = rows.find { it.id == id }
+
+    fun indexOf(id: Long): Int = rows.indexOfFirst { it.id == id }
+
+    fun next(id: Long, shuffle: Boolean, wrap: Boolean): QueueRow? = neighbour(id, shuffle, wrap, 1)
+
+    fun previous(id: Long, shuffle: Boolean, wrap: Boolean): QueueRow? = neighbour(id, shuffle, wrap, -1)
+
+    private fun neighbour(id: Long, shuffle: Boolean, wrap: Boolean, step: Int): QueueRow? {
+        val order = order(shuffle)
+        val index = order.indexOfFirst { it.id == id } + step
+        return if (wrap) order[index.mod(order.size)] else order.getOrNull(index)
+    }
+
+    /** Adds a song that plays last in both orders, so it never overtakes a "Play next" request. */
+    fun append(id: Long, path: String): PlayQueue =
+        QueueRow(id, path, 0).let { of(rows + it, shuffled + it) }
+
+    /** Adds a song directly after [current] in both orders, or first when nothing is current. */
+    fun insertAfter(current: Long?, id: Long, path: String): PlayQueue =
+        QueueRow(id, path, 0).let { of(rows.plusAfter(current, it), shuffled.plusAfter(current, it)) }
+
+    /** Moves another row directly after [current] in both orders. */
+    fun moveAfter(current: Long, id: Long): PlayQueue {
+        val row = getValue(id)
+        return of((rows - row).plusAfter(current, row), (shuffled - row).plusAfter(current, row))
+    }
+
+    /** Makes [id] the shuffle successor of [current], so a jump to it skips no waiting song. */
+    fun bringForward(current: Long, id: Long): PlayQueue {
+        val row = getValue(id)
+        return of(rows, (shuffled - row).plusAfter(current, row))
+    }
+
+    fun remove(id: Long): PlayQueue = getValue(id).let { of(rows - it, shuffled - it) }
+
+    /** A new random order that starts with [first]. */
+    fun reshuffled(first: Long, random: Random): PlayQueue {
+        val row = getValue(first)
+        return of(rows, listOf(row) + (rows - row).shuffled(random))
+    }
+
+    private fun getValue(id: Long): QueueRow = requireNotNull(get(id)) { "The row is not queued" }
+
+    private fun List<QueueRow>.plusAfter(current: Long?, row: QueueRow): List<QueueRow> {
+        val index = indexOfFirst { it.id == current } + 1
+        return subList(0, index) + row + subList(index, size)
+    }
+
+    private fun of(rows: List<QueueRow>, shuffled: List<QueueRow>): PlayQueue {
+        val ranks = shuffled.withIndex().associate { (rank, row) -> row.id to rank }
+        return PlayQueue(rows.map { it.copy(shufflePosition = ranks.getValue(it.id)) })
+    }
+}

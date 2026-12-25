@@ -69,9 +69,12 @@ dependencyLocking {
 dependencies {
     implementation(libs.room.runtime)
     implementation(libs.coroutines.android)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.media3.test.utils)
 }
