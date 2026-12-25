@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.lifecycle.Lifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSessionService
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
@@ -79,7 +80,8 @@ class PlaybackServiceTest {
     @After
     fun end() {
         client.disconnect()
-        controller.destroy()
+        // A destroyed service cannot be destroyed again, and some tests end it themselves.
+        if (service.lifecycle.currentState != Lifecycle.State.DESTROYED) controller.destroy()
     }
 
     private fun startService() {
