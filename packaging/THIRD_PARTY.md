@@ -1,4 +1,6 @@
-# Bundled runtime
+# Third-party software
+
+## Bundled desktop runtime
 
 Quickshell Music's own code is MIT licensed. The AppImage also contains independently
 licensed software: Quickshell (LGPL-3.0), Qt and its plugins (see the license files in
@@ -18,3 +20,13 @@ version when rebuilding Quickshell because it uses Qt private interfaces.
 
 Build tools and their source checkouts are recorded separately in the source
 artifact. No project license grants rights to music files supplied by users.
+
+## Android app
+
+The APK contains AndroidX with Jetpack Compose, Room and Media3, Kotlin, kotlinx
+libraries, Guava, JSpecify and icons from Material Symbols, all under Apache-2.0,
+and the font JetBrains Mono under the SIL Open Font License 1.1.
+
+The full list and the license texts are in
+`android/app/src/main/res/raw/licenses.txt`. The app shows them under
+**More > Licenses**. A test compares the list with the libraries in the APK.
