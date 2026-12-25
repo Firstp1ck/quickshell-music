@@ -302,4 +302,45 @@ class PlaylistStartTest {
         rig.andPlay { }
         assertEquals(emptyList<PlayerEvent>(), rig.events)
     }
+
+    /**
+     * Moves the folder while a playlist waits longer than usual.
+     *
+     * @param before what the old file answers in the end
+     * @param after what the file in the new place answers
+     */
+    private fun moveDuringLateStart(before: () -> Unit, after: () -> Unit) {
+        val answered = CountDownLatch(1)
+        val moved = rig.app.documents.root("moved")
+        rig.addFile(moved, "A.mp3", 60)
+        rig.addFile(moved, "B.mp3", 60)
+        var asked = false
+        tapSlowPlaylist {
+            if (!asked) {
+                asked = true
+                answered.awaitOrFail()
+                before()
+            } else {
+                after()
+            }
+        }
+        rig.inBackground { rig.app.choose(moved, NewFolder.SAME_COLLECTION) }
+        answered.countDown()
+    }
+
+    @Test
+    fun `a late start does not trust a file from before the folder moved`() {
+        moveDuringLateStart(before = { }, after = { throw FileNotFoundException() })
+        rig.until { rig.events.isNotEmpty() }
+        assertEquals(listOf(PlayerEvent.NothingToPlay), rig.events)
+        assertEquals(listOf("A.mp3"), rig.queued)
+    }
+
+    @Test
+    fun `a late start finds its file after the folder moved`() {
+        moveDuringLateStart(before = { throw FileNotFoundException() }, after = { })
+        rig.until { rig.queued == listOf("B.mp3") }
+        rig.andPlay { }
+        assertEquals(emptyList<PlayerEvent>(), rig.events)
+    }
 }

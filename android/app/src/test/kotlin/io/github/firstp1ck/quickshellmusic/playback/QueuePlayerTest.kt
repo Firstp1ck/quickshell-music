@@ -407,6 +407,25 @@ class QueuePlayerTest {
     }
 
     @Test
+    fun `a new song does not take the place of a removed one on the way back`() {
+        rig.songs("0.mp3", "1.mp3", "2.mp3", "3.mp3", "new.mp3")
+        (0..3).forEach { number -> rig.andSettle { add("$number.mp3") } }
+        rig.andSettle { setRepeat(RepeatMode.ALL) }
+        rig.andSettle { setShuffle(true) }
+        // "3.mp3" has the highest number. It must be on the way back, but not where the player is.
+        do {
+            toEndOfPass()
+            val last = rig.currentPath
+            rig.andPlay { next() }
+        } while (last != "3.mp3")
+        rig.andSettle { remove(rig.row("3.mp3")) }
+        rig.restart()
+        rig.andSettle { add("new.mp3") }
+        rig.andPlay { previous() }
+        assertNotEquals("new.mp3", rig.currentPath)
+    }
+
+    @Test
     fun `every edit is stored at once`() {
         queueOf("A.mp3", "B.mp3", "C.mp3")
         fun assertStored() {

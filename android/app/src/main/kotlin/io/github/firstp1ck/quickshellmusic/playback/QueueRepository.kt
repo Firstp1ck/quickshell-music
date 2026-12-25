@@ -21,8 +21,8 @@ data class QueueRow(val id: Long, val path: String, val shufflePosition: Int)
  * @property rows in queue order, with a complete shuffle order
  */
 data class SavedQueue(val collection: Long, val rows: List<QueueRow>, val state: PlaybackState) {
-    /** The first ID no row uses. The caller counts on from here. */
-    val nextRowId: Long get() = (rows.maxOfOrNull { it.id } ?: 0) + 1
+    /** The first ID that no row uses and the shuffle history does not mention. The caller counts on from here. */
+    val nextRowId: Long get() = maxOf(rows.maxOfOrNull { it.id } ?: 0, state.shuffleHistory.maxOrNull() ?: 0) + 1
 }
 
 /** Stores the queue for the playback service, which owns it. */

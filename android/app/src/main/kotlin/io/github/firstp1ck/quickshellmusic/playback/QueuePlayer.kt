@@ -22,6 +22,7 @@ import io.github.firstp1ck.quickshellmusic.playlists.PlaylistRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
@@ -93,6 +94,9 @@ internal class QueuePlayer(
     /** Number of the latest command. */
     private var asked = 0L
 
+    /** Waits for the files of a playlist that did not open in time. The next command cancels it. */
+    private var lateStart: Job? = null
+
     /**
      * What played before the current shuffle pass, see [PlaybackState.shuffleHistory]. The shuffle order
      * no longer knows it, because it is replaced for every pass.
@@ -155,8 +159,12 @@ internal class QueuePlayer(
         }
     }
 
-    /** Returns when every command given before has finished or was cancelled by [release]. */
-    suspend fun awaitCommands() = turns.withLock { }
+    /** Returns when every command given before has finished or was cancelled, also a late playlist start. */
+    suspend fun awaitCommands() {
+        turns.withLock { }
+        lateStart?.join()
+        turns.withLock { }
+    }
 
     /** Whether the user wants music now. Also true while a call or a slow file interrupts it. */
     val isWanted: Boolean get() = player.playWhenReady
@@ -291,6 +299,7 @@ internal class QueuePlayer(
     /** @param block gets the number of this command, see [asked] */
     private fun command(block: suspend (request: Long) -> Unit) {
         val request = ++asked
+        lateStart?.cancel()
         inTurn { block(request) }
     }
 
@@ -306,12 +315,12 @@ internal class QueuePlayer(
     private suspend fun pathsOf(playlist: Long): List<String> =
         playlists.playlists.first().find { it.id == playlist }?.paths.orEmpty()
 
-    /** @param checked whether one of the files is known to open */
+    /** @param opened the files of which one is known to open */
     private suspend fun startPlaylist(
         request: Long,
         paths: List<String>,
         shuffled: Boolean,
-        checked: Boolean = false,
+        opened: Map<String, Uri>? = null,
         start: (places: List<Int>) -> Int,
     ) {
         val available = library.documentUris(paths)
@@ -327,26 +336,17 @@ internal class QueuePlayer(
         val place = order.indexOfFirst { it.id == first.id }
         val upcoming = order.drop(place) + if (repeat == RepeatMode.ALL) order.take(place) else emptyList()
         // A removed card or a lost permission makes every song unreadable. The player skips single ones.
-        if (!checked) {
+        if (opened != available) {
             val answer = canOpenAny(upcoming.map { available.getValue(it.path) }.distinct())
             val opens = withTimeoutOrNull(OPEN_FILES_MS) { answer.await() }
             if (opens == null) {
-                // The queue stays until a file has opened, and other commands go on meanwhile.
-                scope.launch {
-                    val opensLate = withTimeoutOrNull(OPEN_FILES_LATE_MS) { answer.await() } ?: false
-                    answer.cancel()
-                    // The user has done something else since, which this would undo.
-                    if (request != asked) return@launch
-                    command {
-                        if (opensLate) startPlaylist(it, paths, shuffled, checked = true, start)
-                        else waitingEvents.trySend(PlayerEvent.NothingToPlay)
-                    }
-                }
+                // The user has done something else since, which a late start would undo.
+                if (request != asked) answer.cancel() else startLate(answer, paths, shuffled, available, start)
                 return
             }
+            // The folder can have moved while the files were tried.
+            if (library.documentUris(paths) != available) return startPlaylist(request, paths, shuffled, start = start)
             if (!opens) {
-                // The folder can have moved while the files were tried.
-                if (library.documentUris(paths) != available) return startPlaylist(request, paths, shuffled, start = start)
                 waitingEvents.trySend(PlayerEvent.NothingToPlay)
                 return
             }
@@ -363,6 +363,32 @@ internal class QueuePlayer(
         save()
         val skipped = paths.size - songs.size
         if (skipped > 0) waitingEvents.trySend(PlayerEvent.SongsSkipped(skipped))
+    }
+
+    /** The queue stays until a file has opened, and other commands go on meanwhile. */
+    private fun startLate(
+        answer: Deferred<Boolean>,
+        paths: List<String>,
+        shuffled: Boolean,
+        tried: Map<String, Uri>,
+        start: (places: List<Int>) -> Int,
+    ) {
+        lateStart = scope.launch {
+            val opens = try {
+                withTimeoutOrNull(OPEN_FILES_LATE_MS) { answer.await() } ?: false
+            } finally {
+                answer.cancel()
+            }
+            // Its own command must not cancel it.
+            lateStart = null
+            command { request ->
+                when {
+                    opens -> startPlaylist(request, paths, shuffled, opened = tried, start)
+                    library.documentUris(paths) != tried -> startPlaylist(request, paths, shuffled, start = start)
+                    else -> waitingEvents.trySend(PlayerEvent.NothingToPlay)
+                }
+            }
+        }
     }
 
     // Not a child of the wait, because a file provider that hangs cannot be interrupted.

@@ -325,6 +325,23 @@ class PlaybackServiceTest {
     }
 
     @Test
+    fun `a playlist that starts late still starts after the screen has gone`() {
+        val id = playlist("A.mp3", "B.mp3")
+        client.setRepeat(RepeatMode.ALL)
+        val opened = slowFiles()
+        documents.opened.clear()
+        client.playPlaylist(id)
+        client.disconnect()
+        until { documents.opened.isNotEmpty() }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS + 1_000))
+        repeat(20) { until { true } }
+        assertEquals("Still needed", 0, released)
+        opened.countDown()
+        until { released == 1 }
+        assertNotNull(notification)
+    }
+
+    @Test
     fun `the screen's connection is needed until the music keeps the service alive`() {
         val intent = Intent(app, PlaybackService::class.java).setAction(PlaybackService.ACTION_BIND_SCREEN)
         val binder = service.onBind(intent) as PlaybackService.LocalBinder
