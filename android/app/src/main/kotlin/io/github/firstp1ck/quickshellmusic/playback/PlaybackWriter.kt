@@ -2,6 +2,8 @@ package io.github.firstp1ck.quickshellmusic.playback
 
 import android.database.SQLException
 import android.util.Log
+import androidx.room.withTransaction
+import io.github.firstp1ck.quickshellmusic.data.MusicDatabase
 import io.github.firstp1ck.quickshellmusic.data.PlaybackState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -13,7 +15,7 @@ internal data class CountedPlay(val path: String, val playedAt: Long, val state:
 
 /** @property queueChanged whether [rows] differ from the last save */
 internal class Save(
-    val generation: Long,
+    val collection: Long,
     val rows: List<QueueRow>,
     val state: PlaybackState,
     val queueChanged: Boolean,
@@ -28,12 +30,17 @@ internal class Save(
  */
 internal class PlaybackWriter(
     scope: CoroutineScope,
+    private val database: MusicDatabase,
     private val queue: QueueRepository,
     private val history: HistoryRepository,
 ) {
     private val waiting = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private val unsavedPlays = ArrayDeque<Pair<Long, CountedPlay>>()
     private var queueUnsaved = false
+
+    /** The newest save, if it failed. */
+    @Volatile
+    private var unsaved: Save? = null
 
     init {
         scope.launch { for (write in waiting) write() }
@@ -50,23 +57,34 @@ internal class PlaybackWriter(
         done.await()
     }
 
+    /** The queue to continue with. It is newer than the stored one if the last save failed. */
+    suspend fun load(): SavedQueue {
+        flush()
+        val stored = queue.load()
+        val newest = unsaved?.takeIf { it.collection == stored.collection } ?: return stored
+        return SavedQueue(newest.collection, newest.rows, newest.state)
+    }
+
     private suspend fun write(save: Save) {
-        save.play?.let { unsavedPlays += save.generation to it }
+        save.play?.let { unsavedPlays += save.collection to it }
         queueUnsaved = queueUnsaved || save.queueChanged
         try {
-            // Plays go first: once a state marks the listen as counted, its play is refused.
-            while (unsavedPlays.isNotEmpty()) {
-                val (generation, play) = unsavedPlays.first()
-                history.recordPlay(generation, play.path, play.playedAt, play.state)
-                unsavedPlays.removeFirst()
+            database.withTransaction {
+                // Plays go first: once a state marks the listen as counted, its play is refused.
+                for ((collection, play) in unsavedPlays) {
+                    history.recordPlay(collection, play.path, play.playedAt, play.state)
+                }
+                if (queueUnsaved) {
+                    queue.save(save.collection, save.rows, save.state)
+                } else {
+                    queue.saveState(save.collection, save.state)
+                }
             }
-            if (queueUnsaved) {
-                queue.save(save.generation, save.rows, save.state)
-                queueUnsaved = false
-            } else {
-                queue.saveState(save.generation, save.state)
-            }
+            unsavedPlays.clear()
+            queueUnsaved = false
+            unsaved = null
         } catch (e: SQLException) {
+            unsaved = save
             // For example a full disk. The next save tries again. The message could name a song.
             Log.e("PlaybackWriter", "Playback state not saved: ${e.javaClass.simpleName}")
         }

@@ -66,11 +66,10 @@ internal class QueuePlayer(
     )
     private val mutableJumps = MutableStateFlow(0)
 
-    private var generation = 0L
+    private var collection = 0L
     private var nextRowId = 1L
     private var listenId = 0L
     private var listen: Listen? = null
-    private var lastPlay: CountedPlay? = null
     private var shuffle = false
     private var repeat = RepeatMode.OFF
     private var queueUnsaved = false
@@ -98,15 +97,14 @@ internal class QueuePlayer(
         player.addListener(Events())
     }
 
-    /** Restores the saved queue, paused and without opening a file, and follows folder changes. */
+    /** Restores the saved queue, paused and without opening a file, and follows changes to another collection. */
     fun start() {
-        command {
-            // The service before this one may still be saving.
-            writer.flush()
-            show(saved.load())
-        }
+        // Waits for the service before this one, which may still be saving.
+        command { show(writer.load()) }
         scope.launch {
-            saved.generation.collect { command(::adoptCollection) }
+            saved.collection.collect { chosen ->
+                command { if (chosen > collection) show(writer.load()) }
+            }
         }
     }
 
@@ -364,9 +362,7 @@ internal class QueuePlayer(
     private fun countIfDue() {
         val due = listen?.takeIf { it.isDue(now()) } ?: return
         due.counted = true
-        val play = CountedPlay(due.path, clock.currentTimeMillis(), snapshot())
-        lastPlay = play
-        save(play)
+        save(CountedPlay(due.path, clock.currentTimeMillis(), snapshot()))
     }
 
     private fun schedule() {
@@ -401,7 +397,7 @@ internal class QueuePlayer(
     )
 
     private fun save(play: CountedPlay? = null) {
-        writer.submit(Save(generation, queue.rows, snapshot(), queueUnsaved, play))
+        writer.submit(Save(collection, queue.rows, snapshot(), queueUnsaved, play))
         queueUnsaved = false
     }
 
@@ -409,12 +405,11 @@ internal class QueuePlayer(
         halt()
         applyShuffle(new.state.shuffle)
         applyRepeat(new.state.repeat)
-        generation = new.generation
+        collection = new.collection
         nextRowId = maxOf(nextRowId, new.nextRowId)
         queue = PlayQueue(new.rows)
         queueUnsaved = false
         failed.clear()
-        lastPlay = null
         listenId = new.state.listenId
         val row = new.state.currentRowId?.let { queue[it] }
         // Set before the player reports the row, so that restoring it is not a new listen.
@@ -425,23 +420,6 @@ internal class QueuePlayer(
             if (row == null) 0 else new.state.positionMs,
         )
         applyShuffleOrder()
-    }
-
-    /** Every folder choice starts a generation, and saves of the old one are refused. */
-    private suspend fun adoptCollection() {
-        writer.flush()
-        val stored = saved.load()
-        if (stored.generation == generation) return
-        // Only another collection clears the listen number. For the same songs in a new place, the
-        // queue here is newer than the stored one, and each file is looked up when it is opened.
-        if (stored.state.listenId == 0L) {
-            show(stored)
-            return
-        }
-        generation = stored.generation
-        queueUnsaved = true
-        // It may have been refused between the choice and now. A play that was saved is not repeated.
-        save(lastPlay?.takeIf { listen?.counted == true })
     }
 
     private fun publish() {

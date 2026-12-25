@@ -67,9 +67,11 @@ class PlayerRig(
             .apply(super.apply(base, description), description)
 
     override fun before() {
-        writer = PlaybackWriter(scope, app.queue, app.history)
+        writer = newWriter()
         startService()
     }
+
+    private fun newWriter() = PlaybackWriter(scope, app.database, app.queue, app.history)
 
     override fun after() {
         queue.release()
@@ -91,15 +93,16 @@ class PlayerRig(
     }
 
     /** Ends the service in the normal way and starts the next one. */
-    fun restart() {
+    fun restart(whileStopped: () -> Unit = {}) {
         queue.release()
+        whileStopped()
         startService()
     }
 
     /** Continues from what is stored right now, as after a sudden end of the process. */
     fun crash() {
         settle()
-        writer = PlaybackWriter(scope, app.queue, app.history)
+        writer = newWriter()
         main.cancel()
         val dead = player
         startService()
@@ -176,6 +179,19 @@ class PlayerRig(
             handleMessages()
         }
         settle()
+    }
+
+    /** Lets time pass without the main thread noticing anything yet. */
+    fun listenWhileBusy(ms: Long) = clock.advanceTime(ms)
+
+    /** Makes every insert into these tables fail while [block] runs. */
+    fun withFullDisk(vararg tables: String, block: () -> Unit) {
+        val database = app.database.openHelper.writableDatabase
+        for (table in tables) {
+            database.execSQL("CREATE TRIGGER no_$table BEFORE INSERT ON $table BEGIN SELECT RAISE(FAIL, 'disk full'); END")
+        }
+        block()
+        for (table in tables) database.execSQL("DROP TRIGGER no_$table")
     }
 
     /** Lets time pass until [condition] holds. */

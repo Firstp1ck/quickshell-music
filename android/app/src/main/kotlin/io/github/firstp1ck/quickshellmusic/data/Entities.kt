@@ -14,13 +14,18 @@ const val SINGLE_ROW = 1
  * The chosen folder. It lives in the database, not in preferences, so that choosing another
  * folder and clearing the old collection is one transaction.
  *
- * [generation] grows with every choice. Writers that started before a change compare it and give up.
+ * [generation] grows with every choice. Scans and imports that started before a change compare it and
+ * give up, because the document IDs they read belong to the old folder.
+ *
+ * [collection] grows only when the user says that the songs are others. Playback compares this one:
+ * it stores paths, which stay valid when the same songs are in a new place.
  */
 @Entity(tableName = "music_folder")
 data class MusicFolderRow(
     @PrimaryKey val id: Int = SINGLE_ROW,
     val treeUri: String,
     val generation: Long,
+    val collection: Long,
 )
 
 /**

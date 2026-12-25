@@ -74,20 +74,20 @@ class PlaybackDataTest {
     @Test
     fun `a play is counted once together with its mark`() = test {
         app.collection("A.mp3")
-        val generation = app.queue.load().generation
-        assertTrue(app.queue.save(generation, listOf(QueueRow(1, "A.mp3", 0)), PlaybackState(1, 1, listenId = 1)))
+        val collection = app.queue.load().collection
+        assertTrue(app.queue.save(collection, listOf(QueueRow(1, "A.mp3", 0)), PlaybackState(1, 1, listenId = 1)))
         val counted = PlaybackState(currentRowId = 1, positionMs = 10_000, listenId = 1, listenedMs = 10_000, counted = true)
 
-        assertTrue(app.history.recordPlay(generation, "A.mp3", 100, counted))
-        assertFalse(app.history.recordPlay(generation, "A.mp3", 200, counted))
+        assertTrue(app.history.recordPlay(collection, "A.mp3", 100, counted))
+        assertFalse(app.history.recordPlay(collection, "A.mp3", 200, counted))
         assertEquals(counted, app.queue.load().state)
         assertEquals(listOf("A.mp3" to 100L), recent())
 
-        assertTrue(app.history.recordPlay(generation, "A.mp3", 300, counted.copy(listenId = 2)))
+        assertTrue(app.history.recordPlay(collection, "A.mp3", 300, counted.copy(listenId = 2)))
         assertEquals(listOf("A.mp3" to 300L), recent())
         assertEquals(2 to 300L, app.library.songs.first().single().let { it.plays to it.lastPlayedAt })
         assertThrows(IllegalArgumentException::class.java) {
-            test { app.history.recordPlay(generation, "A.mp3", 1, PlaybackState()) }
+            test { app.history.recordPlay(collection, "A.mp3", 1, PlaybackState()) }
         }
     }
 
@@ -108,7 +108,7 @@ class PlaybackDataTest {
     @Test
     fun `a late save does not reach a new collection`() = test {
         app.collection("old.mp3", name = "old")
-        val old = app.queue.load().generation
+        val old = app.queue.load().collection
         val new = app.documents.root("new").also { app.documents.file(it, "new.mp3") }
         app.choose(new, NewFolder.DIFFERENT_COLLECTION)
         val cleared = app.queue.load()
@@ -144,6 +144,18 @@ class PlaybackDataTest {
         assertTrue(app.library.toggleFavorite("A.mp3"))
         assertFalse(app.library.songs.first().single().favorite)
         assertFalse(app.library.toggleFavorite("gone.mp3"))
+    }
+
+    @Test
+    fun `saves continue when the same collection is in a new place`() = test {
+        app.collection("A.mp3", name = "old")
+        val before = app.queue.load().collection
+        val new = app.documents.root("new").also { app.documents.file(it, "A.mp3") }
+        app.choose(new, NewFolder.SAME_COLLECTION)
+
+        assertTrue(app.queue.save(before, listOf(QueueRow(1, "A.mp3", 0)), PlaybackState(currentRowId = 1)))
+        assertTrue(app.queue.saveState(before, PlaybackState(currentRowId = 1, positionMs = 5)))
+        assertTrue(app.history.recordPlay(before, "A.mp3", 100, listen(1)))
     }
 
     @Test

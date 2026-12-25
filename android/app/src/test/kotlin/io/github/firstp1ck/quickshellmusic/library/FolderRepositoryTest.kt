@@ -49,10 +49,10 @@ class FolderRepositoryTest {
         val tree = app.collection("Album/01.mp3", "Album/02.mp3", name = "old")
         app.library.toggleFavorite("Album/01.mp3")
         app.playlists.create("Mix", listOf("Album/02.mp3", "Album/01.mp3"))
-        val generation = app.queue.load().generation
+        val collection = app.queue.load().collection
         val state = PlaybackState(currentRowId = 7, positionMs = 90, listenId = 3)
-        assertTrue(app.queue.save(generation, listOf(QueueRow(7, "Album/01.mp3", 0)), state))
-        assertTrue(app.history.recordPlay(generation, "Album/01.mp3", 50, state.copy(counted = true)))
+        assertTrue(app.queue.save(collection, listOf(QueueRow(7, "Album/01.mp3", 0)), state))
+        assertTrue(app.history.recordPlay(collection, "Album/01.mp3", 50, state.copy(counted = true)))
         return tree
     }
 
@@ -78,8 +78,7 @@ class FolderRepositoryTest {
         assertEquals(new, after.folder)
         assertEquals(before.playlists, after.playlists)
         assertEquals(before.plays, after.plays)
-        val generation = app.queue.load().generation
-        assertEquals((before.queue as SavedQueue).copy(generation = generation), after.queue)
+        assertEquals(before.queue, after.queue)
         assertEquals(listOf("Album/01.mp3", "Album/03.mp3"), after.songs.map { it.path })
         assertEquals(before.songs.first(), after.songs.first())
         assertTrue(app.library.documentUris(listOf("Album/01.mp3")).values.single().toString().endsWith(moved.id))
@@ -120,7 +119,7 @@ class FolderRepositoryTest {
         assertTrue(after.songs.none { it.favorite || it.plays > 0 || it.lastPlayedAt > 0 })
         assertEquals(emptyList<Any>(), after.playlists)
         assertEquals(emptyList<Any>(), after.plays)
-        assertEquals(SavedQueue(app.queue.load().generation, emptyList(), PlaybackState()), after.queue)
+        assertEquals(SavedQueue(app.queue.load().collection, emptyList(), PlaybackState()), after.queue)
         assertEquals(listOf(new), permissions())
     }
 
@@ -175,7 +174,7 @@ class FolderRepositoryTest {
         val old = app.collection("same.mp3", "old-only.mp3", name = "old")
         app.library.toggleFavorite("old-only.mp3")
         val state = PlaybackState(listenId = 1, counted = true)
-        assertTrue(app.history.recordPlay(app.queue.load().generation, "old-only.mp3", 50, state))
+        assertTrue(app.history.recordPlay(app.queue.load().collection, "old-only.mp3", 50, state))
         val new = app.documents.root("new")
         app.documents.file(new, "same.mp3")
         // In the new folder, the ID of the old file belongs to another file.

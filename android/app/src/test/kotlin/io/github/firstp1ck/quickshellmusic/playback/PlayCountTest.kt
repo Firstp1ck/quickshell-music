@@ -186,4 +186,47 @@ class PlayCountTest {
         rig.listen(300)
         assertEquals(1, rig.plays("A.mp3"))
     }
+
+    @Test
+    fun `a play is saved together with the queue or not at all`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        rig.withFullDisk("queue_entries") {
+            rig.andPlay { addAndPlay("B.mp3") }
+            rig.listen(10_100)
+            assertEquals(0, rig.plays("B.mp3"))
+            assertEquals(emptyList<String>(), rig.recent())
+        }
+        rig.andSettle { pause() }
+        assertEquals(1, rig.plays("B.mp3"))
+        assertEquals(listOf("B.mp3"), rig.recent())
+        assertEquals(rig.state.queue, rig.stored().rows)
+        rig.crash()
+        rig.andPlay { play() }
+        rig.listen(11_000)
+        assertEquals(1, rig.plays("B.mp3"))
+    }
+
+    @Test
+    fun `a restarted service continues with what a full disk refused`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        lateinit var before: PlayerState
+        rig.withFullDisk("queue_entries") {
+            rig.andPlay { addAndPlay("B.mp3") }
+            rig.andPlay { addAndPlay("A.mp3") }
+            rig.listen(10_100)
+            rig.andSettle { pause() }
+            before = rig.state
+            rig.restart()
+            assertEquals(before.queue to before.currentRowId, rig.state.queue to rig.state.currentRowId)
+            assertEquals(10_100L, rig.queue.positionMs)
+        }
+        // Listens 1 to 3 are used.
+        rig.andPlay { jumpTo(before.queue.first().id) }
+        rig.andSettle { pause() }
+        assertEquals(before.queue.map { it.id }, rig.stored().rows.map { it.id })
+        assertEquals(4L, rig.stored().state.listenId)
+        assertEquals(1, rig.plays("A.mp3"))
+    }
 }
