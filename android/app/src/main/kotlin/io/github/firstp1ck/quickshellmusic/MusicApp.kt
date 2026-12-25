@@ -9,6 +9,7 @@ import io.github.firstp1ck.quickshellmusic.library.LibraryScanner
 import io.github.firstp1ck.quickshellmusic.library.TagReader
 import io.github.firstp1ck.quickshellmusic.playback.HistoryRepository
 import io.github.firstp1ck.quickshellmusic.playback.QueueRepository
+import io.github.firstp1ck.quickshellmusic.playlists.PlaylistImporter
 import io.github.firstp1ck.quickshellmusic.playlists.PlaylistRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ class MusicApp : Application() {
     val library by lazy { LibraryRepository(database) }
     val history by lazy { HistoryRepository(database) }
     val playlists by lazy { PlaylistRepository(database) }
+    val playlistImporter by lazy { PlaylistImporter(contentResolver, database, folderReader, playlists) }
     val queue by lazy { QueueRepository(database) }
 
     /** Set by the playback service while it runs. See [FolderRepository] for what it has to guarantee. */
