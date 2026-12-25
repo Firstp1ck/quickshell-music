@@ -21,16 +21,16 @@ the desktop's OpenGL/EGL graphics libraries and drivers.
 The managed MPD option needs PipeWire and a systemd user session. Waybar and
 Pyprland are optional. Other desktops and audio setups have not been verified.
 
-1. Download `Quickshell_Music-0.1.0-x86_64.AppImage` and its `.sha256` file from
+1. Download `Quickshell_Music-0.2.0-x86_64.AppImage` and its `.sha256` file from
    [GitHub Releases](https://github.com/Firstp1ck/quickshell-music/releases).
    The `.tar` bundle on the same page includes the AppImage and matching
    dependency sources.
 2. Verify the checksum, then make the AppImage executable and open it.
 
    ```sh
-   sha256sum -c Quickshell_Music-0.1.0-x86_64.AppImage.sha256
-   chmod +x Quickshell_Music-0.1.0-x86_64.AppImage
-   ./Quickshell_Music-0.1.0-x86_64.AppImage --appimage-extract-and-run
+   sha256sum -c Quickshell_Music-0.2.0-x86_64.AppImage.sha256
+   chmod +x Quickshell_Music-0.2.0-x86_64.AppImage
+   ./Quickshell_Music-0.2.0-x86_64.AppImage --appimage-extract-and-run
    ```
 
 3. Choose your music folder. Select **Set up MPD for me** to install a separate
@@ -180,17 +180,17 @@ the bar label and tooltip; the player and other MPD clients can still see them.
 
 ## Android app
 
-From the next release on, each release also contains an app for Android 10 or
-newer. It plays the music stored on your phone, with sound from the phone and
-without a PC or MPD. You get the same five views as on the desktop: Library,
-Queue, Playlists, Favorites and Last played.
+Each release also contains an app for Android 10 or newer. It plays the music
+stored on your phone, with sound from the phone and without a PC or MPD. You get
+the same five views as on the desktop: Library, Queue, Playlists, Favorites and
+Last played.
 
 The app is separate from the desktop player and does not sync with it. Your
 queue, favorites and play counts stay on each device. **Import playlists** copies
 the `.m3u8` files from your music folder into the app once. Later changes on one
 side do not reach the other.
 
-1. On the phone, download `Quickshell_Music-<version>.apk` from
+1. On the phone, download `Quickshell_Music-0.2.0.apk` from
    [GitHub Releases](https://github.com/Firstp1ck/quickshell-music/releases).
    To check the download first, get the `.sha256` file as well and run
    `sha256sum -c` on it on a PC with both files in one folder.

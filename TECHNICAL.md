@@ -183,7 +183,7 @@ Close the windows and overlay and pause Waybar's music process before updating.
 Run the newer AppImage with `--install` to replace the stable installed copy:
 
 ```sh
-./Quickshell_Music-0.1.0-x86_64.AppImage --appimage-extract-and-run --install
+./Quickshell_Music-0.2.0-x86_64.AppImage --appimage-extract-and-run --install
 ```
 
 Configuration, history, playlists and MPD state remain separate. A running MPD
