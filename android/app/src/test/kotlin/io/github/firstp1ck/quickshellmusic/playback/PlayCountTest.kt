@@ -1,11 +1,14 @@
 package io.github.firstp1ck.quickshellmusic.playback
 
+import io.github.firstp1ck.quickshellmusic.awaitOrFail
 import io.github.firstp1ck.quickshellmusic.data.RepeatMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CountDownLatch
 
 @RunWith(RobolectricTestRunner::class)
 class PlayCountTest {
@@ -161,5 +164,26 @@ class PlayCountTest {
         rig.andSettle { pause() }
         assertEquals(1, rig.plays("A.mp3"))
         assertEquals(rig.state.queue, rig.stored().rows)
+    }
+
+    @Test
+    fun `waiting for the file does not count`() {
+        rig.songs("A.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        rig.listen(6_000)
+        rig.player.stop()
+        val opened = CountDownLatch(1)
+        rig.app.documents.onOpen = { opened.awaitOrFail() }
+        rig.andSettle { play() }
+        rig.listen(8_000)
+        assertTrue(rig.state.buffering)
+        assertEquals(6_000L, rig.queue.positionMs)
+
+        opened.countDown()
+        rig.andPlay { }
+        rig.listen(3_800)
+        assertEquals(0, rig.plays("A.mp3"))
+        rig.listen(300)
+        assertEquals(1, rig.plays("A.mp3"))
     }
 }

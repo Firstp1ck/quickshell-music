@@ -5,12 +5,14 @@ import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.MediaClock
 import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.test.utils.FakeClock
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
@@ -150,6 +152,8 @@ class PlayerRig(
         queue.command()
         settle()
         until {
+            // The player may have started already without the main thread knowing it yet.
+            if (!player.isPlaying) handleMessages()
             // A player that waits for its file looks again after a while.
             if (!player.isPlaying) clock.advanceTime(10)
             player.isPlaying
@@ -235,11 +239,50 @@ class PlayerRig(
     }
 }
 
-/** Robolectric's sound output plays a whole song at once, so the player's own clock sets the pace. */
+/**
+ * Robolectric's sound output plays a whole song at once, so the player's own clock sets the pace.
+ *
+ * Sound is handed over shortly before it is due, as with a real output. Otherwise the output could
+ * take everything that is loaded while the player loads no more, and both would wait forever.
+ */
 @OptIn(UnstableApi::class)
 fun timedByClock(context: Context) = RenderersFactory { handler, _, audio, _, _ ->
     val renderer = object : MediaCodecAudioRenderer(context, MediaCodecSelector.DEFAULT, handler, audio) {
+        private var soundWaits = false
+
         override fun getMediaClock(): MediaClock? = null
+
+        override fun isReady(): Boolean = soundWaits || super.isReady()
+
+        override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
+            soundWaits = false
+            super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
+        }
+
+        override fun onDisabled() {
+            soundWaits = false
+            super.onDisabled()
+        }
+
+        override fun processOutputBuffer(
+            positionUs: Long,
+            elapsedRealtimeUs: Long,
+            codec: MediaCodecAdapter?,
+            buffer: ByteBuffer?,
+            bufferIndex: Int,
+            bufferFlags: Int,
+            sampleCount: Int,
+            bufferPresentationTimeUs: Long,
+            isDecodeOnlyBuffer: Boolean,
+            isLastBuffer: Boolean,
+            format: Format,
+        ): Boolean {
+            soundWaits = bufferPresentationTimeUs > positionUs + 500_000
+            return !soundWaits && super.processOutputBuffer(
+                positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
+                bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
+            )
+        }
     }
     arrayOf(renderer)
 }
