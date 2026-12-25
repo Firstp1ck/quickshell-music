@@ -51,6 +51,9 @@ class PlayerRig(
     internal lateinit var queue: QueuePlayer
     lateinit var tree: Uri
 
+    /** Decides the shuffle orders of the next service. */
+    var random = Random(4)
+
     val events = mutableListOf<PlayerEvent>()
     val state: PlayerState get() = checkNotNull(queue.state.value)
     val currentPath: String? get() = state.current?.path
@@ -84,7 +87,7 @@ class PlayerRig(
         clock = newClock(clock.elapsedRealtime())
         main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         player = songPlayer(app.context, app.library, clock, timedByClock(app.context))
-        queue = QueuePlayer(player, main, app.library, app.playlists, app.queue, writer, clock, Random(4))
+        queue = QueuePlayer(player, main, app.library, app.playlists, app.queue, writer, clock, random)
         val current = queue
         app.stopPlayback = { current.stopForFolderChange() }
         main.launch { current.events.collect { events += it } }

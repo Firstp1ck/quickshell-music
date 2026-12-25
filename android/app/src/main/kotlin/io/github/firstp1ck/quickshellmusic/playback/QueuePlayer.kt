@@ -167,7 +167,7 @@ internal class QueuePlayer(
 
     fun setRepeat(mode: RepeatMode) = command {
         applyRepeat(mode)
-        startNextRound()
+        prepareNextPass()
         save()
     }
 
@@ -212,7 +212,7 @@ internal class QueuePlayer(
         player.removeMediaItem(index)
         if (queue.rows.isEmpty()) halt()
         applyShuffleOrder()
-        startNextRound()
+        prepareNextPass()
         save()
     }
 
@@ -254,7 +254,7 @@ internal class QueuePlayer(
         queue = PlayQueue(rows).let { if (shuffled) it.reshuffled(first.id, random) else it }
         player.setMediaItems(rows.map { item(it.id, it.path) }, queue.indexOf(first.id), 0)
         applyShuffleOrder()
-        startNextRound()
+        prepareNextPass()
         playOn()
         save()
         val skipped = paths.size - songs.size
@@ -325,12 +325,25 @@ internal class QueuePlayer(
     private fun applyShuffleOrder() =
         player.setShuffleOrder(DefaultShuffleOrder(queue.shuffleOrder(), random.nextLong()))
 
-    /** Like MPD, repeats a shuffled queue in a new order each time. It is decided at the last song. */
-    private fun startNextRound() {
-        val row = current ?: return
-        if (!shuffle || repeat != RepeatMode.ALL || queue.rows.size < 2) return
-        if (queue.next(row.id, shuffle = true, wrap = false) != null) return
-        queue = queue.reshuffled(row.id, random)
+    private val repeatsInNewOrder get() = shuffle && repeat == RepeatMode.ALL && queue.rows.size > 1
+
+    /**
+     * Repeats a shuffled queue in a new order each time. It is decided when the last song starts, so
+     * that the player can open the next one early.
+     */
+    private fun prepareNextPass() {
+        if (!repeatsInNewOrder) return
+        val last = queue.order(shuffle = true).last().id
+        if (current?.id != last) return
+        queue = queue.nextPass(last, random)
+        applyShuffleOrder()
+    }
+
+    private fun beginPassAfter(previousRowId: Long?) {
+        if (!repeatsInNewOrder) return
+        val order = queue.order(shuffle = true)
+        if (previousRowId != order.last().id || current?.id != order.first().id) return
+        queue = queue.beginPass(random)
         applyShuffleOrder()
     }
 
@@ -352,9 +365,11 @@ internal class QueuePlayer(
 
     private fun startListen() {
         countIfDue()
+        val previousRowId = listen?.rowId
         listen = current?.let { Listen(++listenId, it.id, it.path) }
         listen?.setPlaying(player.isPlaying, now())
-        startNextRound()
+        beginPassAfter(previousRowId)
+        prepareNextPass()
         save()
         schedule()
     }

@@ -8,7 +8,7 @@ import kotlin.random.Random
  * Edits keep both orders up to date even while shuffle is off, because the database stores both.
  */
 internal class PlayQueue(val rows: List<QueueRow> = emptyList()) {
-    private val shuffled = rows.sortedBy { it.shufflePosition }
+    private val shuffled by lazy { rows.sortedBy { it.shufflePosition } }
 
     /** Positions in [rows], in shuffle order. */
     fun shuffleOrder(): IntArray {
@@ -58,6 +58,24 @@ internal class PlayQueue(val rows: List<QueueRow> = emptyList()) {
     fun reshuffled(first: Long, random: Random): PlayQueue {
         val row = getValue(first)
         return of(rows, listOf(row) + (rows - row).shuffled(random))
+    }
+
+    /**
+     * A new random order that ends with [last], the song that plays now.
+     *
+     * Repeating continues at the front, so the next pass is known while [last] still plays and does
+     * not start with it. [beginPass] then gives [last] its place in that pass.
+     */
+    fun nextPass(last: Long, random: Random): PlayQueue {
+        val row = getValue(last)
+        return of(rows, (rows - row).shuffled(random) + row)
+    }
+
+    /** Moves the last row of the shuffle order to a random place after the first. */
+    fun beginPass(random: Random): PlayQueue {
+        val others = shuffled.dropLast(1)
+        val place = random.nextInt(1, shuffled.size)
+        return of(rows, others.take(place) + shuffled.last() + others.drop(place))
     }
 
     private fun getValue(id: Long): QueueRow = requireNotNull(get(id)) { "The row is not queued" }
