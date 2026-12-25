@@ -78,13 +78,18 @@ class PlayerRig(
 
     override fun after() {
         queue.release()
+        replaceClock()
         settle()
         scope.cancel()
     }
 
-    private fun startService() {
-        // A message that a released player never handles would block its clock.
+    /** A message that a released player never handles would block its clock. */
+    private fun replaceClock() {
         clock = newClock(clock.elapsedRealtime())
+    }
+
+    private fun startService() {
+        replaceClock()
         main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         player = songPlayer(app.context, app.library, clock, timedByClock(app.context))
         queue = QueuePlayer(player, main, app.library, app.playlists, app.queue, writer, app.context.contentResolver, clock, random)
