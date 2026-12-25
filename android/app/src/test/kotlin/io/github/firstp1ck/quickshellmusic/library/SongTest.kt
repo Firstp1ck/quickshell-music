@@ -2,7 +2,10 @@ package io.github.firstp1ck.quickshellmusic.library
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class SongTest {
     private fun song(
         path: String,
@@ -61,7 +64,7 @@ class SongTest {
     }
 
     @Test
-    fun `treats sharp s like ss in order and search`() {
+    fun `compares letters like the desktop in order and search`() {
         val songs = listOf("Strat.mp3", "Straße.mp3").map(::song)
         assertEquals(listOf("Straße.mp3", "Strat.mp3"), songs.sorted(SongSort.FOLDER))
 
@@ -71,6 +74,9 @@ class SongTest {
         assertEquals(1, found("strasse", "Straße"))
         assertEquals(1, found("straße", "STRASSE"))
         assertEquals(1, found("STRAẞE", "Strasse"))
+        assertEquals(1, found("ΟΔΟΣ", "ΟΔΟΣΑ"))
+        // Python keeps the dotless i apart from the ordinary one.
+        assertEquals(0, found("ışık", "işik"))
     }
 
     @Test

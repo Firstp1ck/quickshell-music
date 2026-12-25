@@ -63,9 +63,7 @@ class FolderRepository(
             try {
                 resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val listing = folders.list(tree)
-                if (listing.songs.isEmpty() && database.library().hasSongs()) {
-                    throw FolderException(FolderError.NO_SONGS)
-                }
+                requireSongs(listing)
                 // The queries above block, so a cancellation during the last one is still unnoticed here.
                 currentCoroutineContext().ensureActive()
                 if (collection == NewFolder.DIFFERENT_COLLECTION) stopPlayback()
@@ -88,7 +86,13 @@ class FolderRepository(
         }
     }
 
+    private suspend fun requireSongs(listing: FolderListing) {
+        if (listing.songs.isEmpty() && database.library().hasSongs()) throw FolderException(FolderError.NO_SONGS)
+    }
+
     private suspend fun store(tree: Uri, collection: NewFolder, listing: FolderListing) = database.withTransaction {
+        // Again, because a scan could save its first song after the check in choose.
+        requireSongs(listing)
         val generation = database.folder().get()?.generation ?: 0
         if (collection == NewFolder.DIFFERENT_COLLECTION) {
             database.queue().clearState()

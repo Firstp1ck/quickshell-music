@@ -3,6 +3,7 @@ package io.github.firstp1ck.quickshellmusic.library
 import android.net.Uri
 import io.github.firstp1ck.quickshellmusic.FakeDocuments
 import io.github.firstp1ck.quickshellmusic.TestApp
+import io.github.firstp1ck.quickshellmusic.data.LibraryRow
 import io.github.firstp1ck.quickshellmusic.data.PlaybackState
 import io.github.firstp1ck.quickshellmusic.playback.QueueRow
 import io.github.firstp1ck.quickshellmusic.playback.SavedQueue
@@ -152,6 +153,21 @@ class FolderRepositoryTest {
             app.choose(next, collection)
             assertEquals(next, app.folder.folder.first())
         }
+    }
+
+    @Test
+    fun `an empty folder is refused when a scan saves a song meanwhile`() = test {
+        val first = app.documents.root("first")
+        app.choose(first)
+        val song = LibraryRow("1.mp3", "doc", "1", "", "", null, null, null)
+        app.stopPlayback = { app.database.library().put(song) }
+        assertEquals(
+            FolderError.NO_SONGS,
+            app.folder.choose(app.documents.root("empty"), NewFolder.DIFFERENT_COLLECTION),
+        )
+        assertEquals(listOf(song), app.database.library().all())
+        assertEquals(first, app.folder.folder.first())
+        assertEquals(listOf(first), permissions())
     }
 
     @Test

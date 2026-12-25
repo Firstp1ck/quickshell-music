@@ -1,7 +1,7 @@
 package io.github.firstp1ck.quickshellmusic.library
 
+import android.icu.lang.UCharacter
 import java.text.Collator
-import java.util.Locale
 
 /**
  * A library song with its history.
@@ -25,13 +25,8 @@ data class Song(
 
 enum class SongSort { NEWEST, MOST_PLAYED, LAST_PLAYED, TITLE, FOLDER }
 
-/**
- * Makes text comparable ignoring case, like Python's `casefold`, which the desktop app uses.
- *
- * Plain lowercase keeps `ß`, so it would neither equal `ss` nor sort like it. Uppercasing turns it
- * into `SS`. The first lowercase is for the capital `ẞ`, which uppercasing leaves as it is.
- */
-private fun String.foldCase(): String = lowercase(Locale.ROOT).uppercase(Locale.ROOT).lowercase(Locale.ROOT)
+/** Like Python's `casefold`, which the desktop app uses. Plain lowercase would not treat `ß` as `ss`. */
+private fun String.foldCase(): String = UCharacter.foldCase(this, true)
 
 /** Orders songs by folder, with private songs last. */
 internal fun List<Song>.inFolderOrder(): List<Song> =
