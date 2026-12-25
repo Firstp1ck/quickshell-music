@@ -3,6 +3,7 @@ package io.github.firstp1ck.quickshellmusic.library
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.room.withTransaction
+import io.github.firstp1ck.quickshellmusic.data.MAX_QUERY_VALUES
 import io.github.firstp1ck.quickshellmusic.data.MusicDatabase
 import io.github.firstp1ck.quickshellmusic.data.TrackStatsRow
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,9 @@ class LibraryRepository(private val database: MusicDatabase) {
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
+    /** One song, or null while it is not in the library. */
+    fun song(path: String): Flow<Song?> = database.library().observeSong(path).distinctUntilChanged()
+
     /** @return false if [path] is no longer in the library */
     suspend fun toggleFavorite(path: String): Boolean = database.withTransaction {
         database.library().contains(path).also { found ->
@@ -33,8 +37,7 @@ class LibraryRepository(private val database: MusicDatabase) {
     /** Where to play [paths] from. Paths missing from the library are left out. */
     suspend fun documentUris(paths: Collection<String>): Map<String, Uri> = database.withTransaction {
         val tree = Uri.parse(database.folder().get()?.treeUri ?: return@withTransaction emptyMap())
-        val wanted = paths.toSet()
-        database.library().all().filter { it.path in wanted }
+        paths.distinct().chunked(MAX_QUERY_VALUES).flatMap { database.library().find(it) }
             .associate { it.path to DocumentsContract.buildDocumentUriUsingTree(tree, it.documentId) }
     }
 }

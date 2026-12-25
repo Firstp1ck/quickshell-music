@@ -55,8 +55,8 @@ internal class PublicPlayer(
 
     @kotlin.OptIn(ExperimentalCoroutinesApi::class)
     private fun currentSong() = queue.state.map { it?.current?.path }.distinctUntilChanged().flatMapLatest { path ->
-        if (path == null) flowOf(null) else library.songs.map { songs -> songs.find { it.path == path } }
-    }.distinctUntilChanged()
+        if (path == null) flowOf(null) else library.song(path)
+    }
 
     override fun getState(): State {
         val all = super.getState()

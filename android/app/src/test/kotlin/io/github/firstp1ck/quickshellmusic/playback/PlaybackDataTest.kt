@@ -145,4 +145,18 @@ class PlaybackDataTest {
         assertFalse(app.library.songs.first().single().favorite)
         assertFalse(app.library.toggleFavorite("gone.mp3"))
     }
+
+    @Test
+    fun `songs are found by path in any number`() = test {
+        val tree = app.collection("A.mp3", "B.mp3")
+        val many = listOf("A.mp3") + List(40_000) { "gone $it.mp3" } + "B.mp3"
+        assertEquals(setOf("A.mp3", "B.mp3"), app.library.documentUris(many).keys)
+
+        assertEquals("A.mp3", app.library.song("A.mp3").first()!!.path)
+        app.library.toggleFavorite("A.mp3")
+        assertEquals(app.library.songs.first().first(), app.library.song("A.mp3").first())
+        app.documents.remove(app.documents.nodes.values.single { it.name == "A.mp3" && it.parent === app.documents.rootNode(tree) })
+        app.scan()
+        assertEquals(null, app.library.song("A.mp3").first())
+    }
 }
