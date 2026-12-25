@@ -203,3 +203,5 @@ Google is introducing developer verification for apps installed outside the Play
   Only its scripts are tested.
 - Bluetooth, headset buttons, phone calls and long playback with the screen off
   need a real phone and are still open.
+- `test_repeat_one` in the desktop tests waits at most 4 seconds and timed out once
+  while the Android build ran at the same time. It passes when the suite runs alone.
