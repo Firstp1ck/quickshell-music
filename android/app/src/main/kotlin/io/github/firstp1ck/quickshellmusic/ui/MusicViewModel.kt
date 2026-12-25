@@ -101,7 +101,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
     private val sortName = saved.getStateFlow(SORT, SongSort.NEWEST.name)
 
     /** The open playlist as the user saw it when the menu opened. Too long to survive a restart. */
-    private var seenPlaylist: List<String>? = null
+    private var seenPlaylist = emptyList<String>()
 
     val player = PlaybackClient(app)
 
@@ -213,7 +213,8 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
 
     fun open(overlay: Overlay) {
         if (overlay is Overlay.SongMenu) {
-            seenPlaylist = playlists.value?.items?.filterIsInstance<PlaylistItem.Entry>()?.map { it.row.target.path }
+            val entries = playlists.value?.items.orEmpty().filterIsInstance<PlaylistItem.Entry>()
+            seenPlaylist = entries.map { it.row.target.path }
         }
         mutableNameError.value = null
         mutableOverlay.value = overlay
@@ -253,10 +254,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
             return
         }
         val seen = seenPlaylist
-        edit {
-            val paths = seen ?: app.playlists.playlists.first().find { it.id == target.playlistId }?.paths.orEmpty()
-            report(app.playlists.remove(target.playlistId, target.position, target.path, paths))
-        }
+        edit { report(app.playlists.remove(target.playlistId, target.position, target.path, seen)) }
     }
 
     fun addToPlaylist(choice: PlaylistChoice, path: String) = edit {
