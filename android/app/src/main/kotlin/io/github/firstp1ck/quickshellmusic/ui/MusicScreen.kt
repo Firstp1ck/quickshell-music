@@ -200,9 +200,16 @@ private fun CountHeading(model: MusicViewModel, tab: Tab, modifier: Modifier) = 
     horizontalArrangement = Arrangement.spacedBy(10.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    HeadingText(tab)
     val songs = @Composable { count: Int? ->
-        Line(count?.let { pluralStringResource(R.plurals.songs, it, it) }.orEmpty(), Modifier.weight(1f), Type.small)
+        // With large text, the count moves below the name.
+        FlowRow(
+            Modifier.weight(1f),
+            Arrangement.spacedBy(10.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeadingText(tab)
+            Line(count?.let { pluralStringResource(R.plurals.songs, it, it) }.orEmpty(), style = Type.small)
+        }
     }
     when (tab) {
         Tab.LIBRARY -> songs(model.library.collectAsStateWithLifecycle().value?.songs?.size)
