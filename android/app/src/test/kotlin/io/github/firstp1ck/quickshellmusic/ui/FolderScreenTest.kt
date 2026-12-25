@@ -199,6 +199,75 @@ class FolderScreenTest : ScreenTest() {
         assertTrue(scan === app.scanner.latest)
     }
 
+    /** Makes the player report that A cannot be played. */
+    private fun failSongA(): Uri {
+        val tree = openWith("A.mp3", "B.mp3")
+        row("A")
+        until { app.scanner.state.value is ScanResult.Finished }
+        documents.nodes.remove(documents.find("A.mp3").id)
+        tap("A")
+        see(text(R.string.song_failed, "A"))
+        return tree
+    }
+
+    private fun menu(entry: Int) {
+        tap(R.string.more)
+        tap(entry)
+    }
+
+    @Test
+    fun `a refresh that fails is not hidden by an old song error`() {
+        val tree = failSongA()
+        documents.nodes.remove(documents.rootNode(tree).id)
+        menu(R.string.refresh_library)
+        see(R.string.error_folder_missing)
+        tap(R.string.close)
+        waitUntilGone(text(R.string.error_folder_missing))
+        compose.waitForIdle()
+        assertFalse(isShown(hasText(text(R.string.song_failed, "A"))))
+    }
+
+    @Test
+    fun `an open folder error is shown before a song error`() {
+        val tree = openWith("A.mp3")
+        row("A")
+        until { app.scanner.state.value is ScanResult.Finished }
+        val root = documents.rootNode(tree)
+        documents.nodes.remove(root.id)
+        menu(R.string.refresh_library)
+        see(R.string.error_folder_missing)
+        documents.nodes[root.id] = root
+        documents.nodes.remove(documents.find("A.mp3").id)
+        tap("A")
+        // The queue is stored once the song is in it, and the failure follows.
+        until { read { app.queue.load() }.rows.size == 1 }
+        compose.waitForIdle()
+        assertTrue(isShown(hasText(text(R.string.error_folder_missing))))
+        assertFalse(isShown(hasText(text(R.string.song_failed, "A"))))
+        tap(R.string.close)
+        see(text(R.string.song_failed, "A"))
+    }
+
+    @Test
+    fun `importing playlists clears an old song error`() {
+        failSongA()
+        menu(R.string.import_playlists)
+        see(R.string.import_nothing_found)
+        tap(R.string.close)
+        waitUntilGone(text(R.string.import_title))
+        assertFalse(isShown(hasText(text(R.string.song_failed, "A"))))
+    }
+
+    @Test
+    fun `changing the folder clears an old song error`() {
+        val tree = failSongA()
+        documents.file(tree, "New.mp3", modifiedAt = 2_000_000).content = SONG
+        menu(R.string.change_folder)
+        pick(tree)
+        row("New")
+        assertFalse(isShown(hasText(text(R.string.song_failed, "A"))))
+    }
+
     @Test
     fun `an import without files or into a broken folder says what to do`() {
         val tree = openWithData()
