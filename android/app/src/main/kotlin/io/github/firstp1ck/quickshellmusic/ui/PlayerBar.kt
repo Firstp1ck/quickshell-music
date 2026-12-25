@@ -17,6 +17,7 @@ import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +34,6 @@ import io.github.firstp1ck.quickshellmusic.R
 import io.github.firstp1ck.quickshellmusic.data.RepeatMode
 import io.github.firstp1ck.quickshellmusic.library.fallbackTitle
 import io.github.firstp1ck.quickshellmusic.playback.PlaybackClient
-import kotlinx.coroutines.flow.Flow
 
 /** How much room the player bar may take from the list. */
 internal enum class BarSize {
@@ -57,13 +57,12 @@ internal fun PlayerBar(
     size: BarSize,
 ) = Column(Modifier.fillMaxWidth()) {
     MenuLine()
-    val enabled = now.path != null
     if (size == BarSize.FULL) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SongTitle(now, Modifier.weight(1f))
             Favorite(now, onToggleFavorite)
         }
-        SeekBar(player.positionMs, now.durationMs, enabled, player::seekTo)
+        SeekBar(now, player)
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Shuffle(now, player)
             MainButtons(now, player)
@@ -78,14 +77,14 @@ internal fun PlayerBar(
         } else {
             Favorite(now, onToggleFavorite)
             if (size == BarSize.ONE_ROW) {
-                SeekBar(player.positionMs, now.durationMs, enabled, player::seekTo, Modifier.weight(1f))
+                SeekBar(now, player, Modifier.weight(1f))
             }
             Shuffle(now, player)
             MainButtons(now, player)
             Repeat(now, player)
         }
     }
-    if (size == BarSize.TWO_ROWS) SeekBar(player.positionMs, now.durationMs, enabled, player::seekTo)
+    if (size == BarSize.TWO_ROWS) SeekBar(now, player)
 }
 
 @Composable
@@ -148,28 +147,21 @@ private fun Repeat(now: NowPlaying, player: PlaybackClient) {
 /** Collects the position itself, so that its ticks draw nothing else again. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekBar(
-    positions: Flow<Long>,
-    durationMs: Long?,
-    enabled: Boolean,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun SeekBar(now: NowPlaying, player: PlaybackClient, modifier: Modifier = Modifier) {
+    val enabled = now.path != null
+    val length = now.durationMs?.takeIf { it > 0 && enabled }
     var position by remember { mutableLongStateOf(0) }
-    // Where the finger is, or where it was until the player has moved there.
-    var target by remember { mutableStateOf<Float?>(null) }
-    var dragging by remember { mutableStateOf(false) }
+    // A drag belongs to the row it began on. A new row therefore gets a new slider, which the finger does not move.
+    val drag = remember(now.rowId, length) { Drag(SliderState(trackRange = 0f..(length ?: 1).toFloat())) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(positions, lifecycle) {
-        positions.flowWithLifecycle(lifecycle).collect {
+    LaunchedEffect(player, lifecycle, drag) {
+        player.positionMs.flowWithLifecycle(lifecycle).collect {
             position = it
-            if (!dragging) target = null
+            if (!drag.dragging) drag.target = null
         }
     }
-    val length = durationMs?.takeIf { it > 0 && enabled }
-    val state = remember(length) { SliderState(trackRange = 0f..(length ?: 1).toFloat()) }
-    val shown = if (enabled) target?.toLong() ?: position else 0
-    state.value = if (length == null) 0f else shown.toFloat().coerceIn(0f, length.toFloat())
+    val shown = if (enabled) drag.target?.toLong() ?: position else 0
+    drag.slider.value = if (length == null) 0f else shown.toFloat().coerceIn(0f, length.toFloat())
     val label = stringResource(R.string.position)
     Row(
         modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -177,28 +169,40 @@ private fun SeekBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Line(clock(shown), style = Type.small.copy(color = Palette.ink))
-        Slider(
-            state,
-            onValueChange = {
-                dragging = true
-                target = it
-            },
-            Modifier.weight(1f).semantics { contentDescription = label },
-            enabled = length != null,
-            onValueChangeFinished = {
-                dragging = false
-                target?.let { onSeek(it.toLong()) }
-            },
-            thumb = {
-                Box(Modifier.size(14.dp).background(if (length == null) Palette.disabled else Palette.primary, CircleShape))
-            },
-            track = { slider ->
-                val played = if (length == null) 0f else slider.value / length
-                Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.line, CircleShape)) {
-                    Box(Modifier.fillMaxWidth(played).fillMaxHeight().background(Palette.primary, CircleShape))
-                }
-            },
-        )
-        Line(durationMs?.let(::clock) ?: "–:––", style = Type.small.copy(color = Palette.ink))
+        key(drag) {
+            Slider(
+                drag.slider,
+                onValueChange = {
+                    drag.dragging = true
+                    drag.target = it
+                },
+                Modifier.weight(1f).semantics { contentDescription = label },
+                enabled = length != null,
+                onValueChangeFinished = {
+                    drag.dragging = false
+                    // The bar follows the player with a delay, so the player is asked which row it is on.
+                    if (player.state.value?.currentRowId == now.rowId) drag.target?.let { player.seekTo(it.toLong()) }
+                },
+                thumb = {
+                    Box(Modifier.size(14.dp).background(if (length == null) Palette.disabled else Palette.primary, CircleShape))
+                },
+                track = { slider ->
+                    val played = if (length == null) 0f else slider.value / length
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Palette.line, CircleShape)) {
+                        Box(Modifier.fillMaxWidth(played).fillMaxHeight().background(Palette.primary, CircleShape))
+                    }
+                },
+            )
+        }
+        // The library's length, as the lists show it. The player's can be a millisecond short of a full second.
+        val text = (now.song?.durationMs ?: now.durationMs)?.let(::clock) ?: "–:––"
+        Line(text, style = Type.small.copy(color = Palette.ink))
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+private class Drag(val slider: SliderState) {
+    // Where the finger is, or where it was until the player has moved there.
+    var target by mutableStateOf<Float?>(null)
+    var dragging by mutableStateOf(false)
 }

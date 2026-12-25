@@ -211,11 +211,13 @@ private fun CountHeading(model: MusicViewModel, tab: Tab, modifier: Modifier) = 
         Tab.PLAYLISTS -> Unit
         Tab.QUEUE -> {
             val queue by model.queue.collectAsStateWithLifecycle()
+            val collection by model.collection.collectAsStateWithLifecycle()
             songs(queue?.rows?.size)
             TextAction(
                 stringResource(R.string.save_queue),
                 { model.open(Overlay.SaveQueue) },
-                enabled = (queue?.total ?: 0) > 0,
+                // A new collection clears the queue, so there may be nothing left to save.
+                enabled = (queue?.total ?: 0) > 0 && !collection.changing,
                 prominent = true,
             )
         }
@@ -295,22 +297,21 @@ private fun MoreMenu(model: MusicViewModel, onChooseFolder: () -> Unit) = Box {
 /** What the app is doing, or what went wrong. The most important one, because the list needs the room. */
 @Composable
 private fun Status(model: MusicViewModel, onChooseFolder: () -> Unit) {
-    val notice by model.notice.collectAsStateWithLifecycle()
+    val notices by model.notices.collectAsStateWithLifecycle()
     val collection by model.collection.collectAsStateWithLifecycle()
     val scan by model.scan.collectAsStateWithLifecycle()
-    val shownNotice = notice
+    val news = notices.news
+    val error = notices.error
     val shownScan = scan
     val changeError = collection.changeError
     when {
-        shownNotice != null -> {
-            Problem(shownNotice.text, model::closeNotice, isError = shownNotice.isError)
-            if (!shownNotice.isError) {
-                val accessibility = LocalAccessibilityManager.current
-                LaunchedEffect(shownNotice) {
-                    val time = accessibility?.calculateRecommendedTimeoutMillis(NOTICE_MS, containsText = true)
-                    delay(time ?: NOTICE_MS)
-                    model.closeNotice()
-                }
+        news != null -> {
+            Problem(news, model::closeNews, isError = false)
+            val accessibility = LocalAccessibilityManager.current
+            LaunchedEffect(news) {
+                val time = accessibility?.calculateRecommendedTimeoutMillis(NOTICE_MS, containsText = true)
+                delay(time ?: NOTICE_MS)
+                model.closeNews()
             }
         }
         collection.changing -> Progress(stringResource(R.string.checking_folder), null)
@@ -324,6 +325,7 @@ private fun Status(model: MusicViewModel, onChooseFolder: () -> Unit) {
             TextAction(stringResource(R.string.try_again), model::refresh)
             TextAction(stringResource(R.string.choose_folder), onChooseFolder, prominent = true)
         }
+        error != null -> Problem(error, model::closeError)
         shownScan is ScanState.Listing -> Progress(stringResource(R.string.looking_for_songs), null)
         shownScan is ScanState.Reading -> Progress(
             stringResource(R.string.reading_songs, shownScan.done, shownScan.total),

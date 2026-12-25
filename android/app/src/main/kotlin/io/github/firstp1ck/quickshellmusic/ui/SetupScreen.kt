@@ -27,7 +27,7 @@ import io.github.firstp1ck.quickshellmusic.R
 @Composable
 internal fun SetupScreen(model: MusicViewModel, onChooseFolder: () -> Unit) {
     val collection by model.collection.collectAsStateWithLifecycle()
-    val notice by model.notice.collectAsStateWithLifecycle()
+    val notices by model.notices.collectAsStateWithLifecycle()
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -47,6 +47,7 @@ internal fun SetupScreen(model: MusicViewModel, onChooseFolder: () -> Unit) {
         )
         if (collection.changing) Progress(stringResource(R.string.checking_folder), null)
         collection.changeError?.let { Problem(stringResource(it.message), model::closeChangeError) }
-        notice?.let { Problem(it.text, model::closeNotice, it.isError) }
+        // The only message this screen can cause is an error.
+        notices.error?.let { Problem(it, model::closeError) }
     }
 }

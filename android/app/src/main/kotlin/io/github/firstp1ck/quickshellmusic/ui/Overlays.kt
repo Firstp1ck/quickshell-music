@@ -195,8 +195,10 @@ private fun ChoosePlaylist(model: MusicViewModel, path: String) {
 @Composable
 private fun SaveQueue(model: MusicViewModel) {
     val name = rememberTextFieldState()
+    val collection by model.collection.collectAsStateWithLifecycle()
     val problem = model.nameError.collectAsStateWithLifecycle().value?.let { stringResource(it) }
-    val save = { if (name.text.isNotBlank()) model.saveQueue(name.text.toString()) }
+    val canSave = name.text.isNotBlank() && !collection.changing
+    val save = { if (canSave) model.saveQueue(name.text.toString()) }
     Panel(
         stringResource(R.string.save_queue_title),
         model::closeOverlay,
@@ -205,7 +207,7 @@ private fun SaveQueue(model: MusicViewModel) {
                 stringResource(R.string.save),
                 save,
                 Modifier.fillMaxWidth(),
-                enabled = name.text.isNotBlank(),
+                enabled = canSave,
                 prominent = true,
             )
             TextAction(stringResource(R.string.cancel), model::closeOverlay, Modifier.fillMaxWidth())

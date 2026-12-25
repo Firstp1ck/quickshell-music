@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class Tab { LIBRARY, QUEUE, PLAYLISTS, FAVORITES, RECENT }
@@ -77,31 +78,37 @@ data class MenuSong(val path: String, val song: Song?)
  * Everything the player bar shows except the position, which changes too often for it.
  *
  * @property path null when nothing is queued
+ * @property rowId the current queue row, which tells a song apart from the same song after it
+ * @property durationMs the player's length, which seeking uses
  */
 data class NowPlaying(
     val path: String? = null,
     val song: Song? = null,
     val playing: Boolean = false,
+    val rowId: Long? = null,
     val durationMs: Long? = null,
     val shuffle: Boolean = false,
     val repeat: RepeatMode = RepeatMode.OFF,
 )
 
-/** @property isError whether it stays until the user closes it or changes the view */
-data class Notice(val text: String, val isError: Boolean)
+/**
+ * @property news what just worked, shown for a few seconds and before [error]
+ * @property error stays until the user closes it, a newer one replaces it or the user starts over
+ */
+data class Notices(val news: String? = null, val error: String? = null)
 
 /** The state of the one screen. It survives rotation, and what [saved] holds also a restart by Android. */
 class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHandle) : ViewModel() {
     private val work = app.collection
     private val mutableOverlay = MutableStateFlow(saved.get<Bundle>(OVERLAY)?.let(::overlayOf))
-    private val mutableNotice = MutableStateFlow<Notice?>(null)
+    private val mutableNotices = MutableStateFlow(Notices())
     private val mutableNameError = MutableStateFlow<Int?>(null)
     private val scanErrorSeen = MutableStateFlow(false)
     private val openPlaylist = saved.getStateFlow<Long?>(OPEN_PLAYLIST, null)
     private val sortName = saved.getStateFlow(SORT, SongSort.NEWEST.name)
 
     /** The open playlist as the user saw it when the menu opened. Too long to survive a restart. */
-    private var seenPlaylist: List<String>? = null
+    private var seenPlaylist = emptyList<String>()
 
     val player = PlaybackClient(app)
 
@@ -120,7 +127,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
     val sort: StateFlow<SongSort> = sortName.map(::sortOf).state(sortOf(sortName.value))
     val overlay: StateFlow<Overlay?> = mutableOverlay.asStateFlow()
     val collection: StateFlow<CollectionState> = work.state
-    val notice: StateFlow<Notice?> = mutableNotice.asStateFlow()
+    val notices: StateFlow<Notices> = mutableNotices.asStateFlow()
 
     /** Why the queue was not saved, while its name is still being asked for. */
     @get:StringRes
@@ -175,7 +182,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
     val nowPlaying: StateFlow<NowPlaying> = combine(player.state.filterNotNull(), byPath) { state, found ->
         val path = state.current?.path
         val song = path?.let(found::get)
-        NowPlaying(path, song, state.playing, state.durationMs ?: song?.durationMs, state.shuffle, state.repeat)
+        NowPlaying(path, song, state.playing, state.currentRowId, state.durationMs ?: song?.durationMs, state.shuffle, state.repeat)
     }.flowOn(Dispatchers.Default).state(NowPlaying())
 
     val menuSong: StateFlow<MenuSong?> = combine(mutableOverlay, byPath) { overlay, found ->
@@ -200,7 +207,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
 
     fun openTab(tab: Tab) {
         saved[TAB] = tab.name
-        mutableNotice.value = null
+        mutableNotices.update { it.copy(news = null) }
     }
 
     fun sortBy(sort: SongSort) {
@@ -213,7 +220,8 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
 
     fun open(overlay: Overlay) {
         if (overlay is Overlay.SongMenu) {
-            seenPlaylist = playlists.value?.items?.filterIsInstance<PlaylistItem.Entry>()?.map { it.row.target.path }
+            val entries = playlists.value?.items.orEmpty().filterIsInstance<PlaylistItem.Entry>()
+            seenPlaylist = entries.map { it.row.target.path }
         }
         mutableNameError.value = null
         mutableOverlay.value = overlay
@@ -253,10 +261,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
             return
         }
         val seen = seenPlaylist
-        edit {
-            val paths = seen ?: app.playlists.playlists.first().find { it.id == target.playlistId }?.paths.orEmpty()
-            report(app.playlists.remove(target.playlistId, target.position, target.path, paths))
-        }
+        edit { report(app.playlists.remove(target.playlistId, target.position, target.path, seen)) }
     }
 
     fun addToPlaylist(choice: PlaylistChoice, path: String) = edit {
@@ -280,10 +285,14 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
     fun deletePlaylist(id: Long) = edit { report(app.playlists.delete(id)) }
 
     fun refresh() {
+        startOver()
         app.scanner.start()
     }
 
-    fun importPlaylists() = work.importPlaylists()
+    fun importPlaylists() {
+        startOver()
+        work.importPlaylists()
+    }
 
     fun closeImport() = work.forgetImport()
 
@@ -295,6 +304,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
             if (app.folder.isOtherFolder(tree)) {
                 open(Overlay.SameCollection(tree))
             } else {
+                startOver()
                 work.change(tree, NewFolder.SAME_COLLECTION)
             }
         }
@@ -302,14 +312,15 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
 
     fun change(tree: Uri, collection: NewFolder) {
         closeOverlay()
+        startOver()
         work.change(tree, collection)
     }
 
     fun noFolderPicker() = complain(R.string.error_no_picker)
 
-    fun closeNotice() {
-        mutableNotice.value = null
-    }
+    fun closeNews() = mutableNotices.update { it.copy(news = null) }
+
+    fun closeError() = mutableNotices.update { it.copy(error = null) }
 
     fun closeChangeError() = work.forgetError()
 
@@ -333,7 +344,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
                 complain(R.string.song_failed, byPath.first()[event.path]?.title ?: fallbackTitle(event.path))
             is PlayerEvent.SongsSkipped -> {
                 val text = app.resources.getQuantityString(R.plurals.songs_skipped, event.count, event.count)
-                mutableNotice.value = Notice(text, isError = true)
+                mutableNotices.value = Notices(error = text)
             }
             PlayerEvent.NothingToPlay -> complain(R.string.nothing_to_play)
         }
@@ -344,11 +355,16 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
     }
 
     private fun inform(@StringRes text: Int, vararg values: Any) {
-        mutableNotice.value = Notice(app.getString(text, *values), isError = false)
+        mutableNotices.update { it.copy(news = app.getString(text, *values)) }
     }
 
     private fun complain(@StringRes text: Int, vararg values: Any) {
-        mutableNotice.value = Notice(app.getString(text, *values), isError = true)
+        mutableNotices.value = Notices(error = app.getString(text, *values))
+    }
+
+    /** What the user starts now would be hidden by an old message. */
+    private fun startOver() {
+        mutableNotices.value = Notices()
     }
 
     private fun edit(block: suspend () -> Unit) {

@@ -40,7 +40,7 @@ sealed interface Overlay {
 
 /**
  * Plain values with fixed names, because Android can hand them to a later version of the app.
- * Anything it cannot read restores as no overlay.
+ * Anything it cannot read, and a playlist's song menu, restores as no overlay.
  */
 internal fun Overlay.toBundle(): Bundle = when (this) {
     is Overlay.SongMenu -> bundle("song") {
@@ -67,7 +67,8 @@ internal fun overlayOf(saved: Bundle): Overlay? {
     return when (saved.getString(KIND)) {
         "song" -> {
             val place = Place.entries.find { it.name == saved.getString("place") }
-            if (place == null || path == null) return null
+            // The playlist as the user saw it is not saved, and without it Remove could hit another copy of the song.
+            if (place == null || place == Place.PLAYLIST || path == null) return null
             val target = SongTarget(place, path, saved.getLong("row"), saved.getLong("id"), saved.getInt("position"))
             Overlay.SongMenu(target)
         }
