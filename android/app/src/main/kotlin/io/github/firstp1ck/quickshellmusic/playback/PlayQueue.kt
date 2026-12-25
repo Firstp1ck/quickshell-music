@@ -32,9 +32,17 @@ internal class PlayQueue(val rows: List<QueueRow> = emptyList()) {
         return if (wrap) order[index.mod(order.size)] else order.getOrNull(index)
     }
 
-    /** Adds a song that plays last in both orders, so it never overtakes a "Play next" request. */
-    fun append(id: Long, path: String): PlayQueue =
-        QueueRow(id, path, 0).let { of(rows + it, shuffled + it) }
+    /**
+     * Adds a song that plays last in both orders, so it never overtakes a "Play next" request.
+     *
+     * @param beforeLast whether the last row of the shuffle order plays now and the rows before it are
+     *   the next pass, see [nextPass]. The song then plays last in that pass.
+     */
+    fun append(id: Long, path: String, beforeLast: Boolean): PlayQueue {
+        val row = QueueRow(id, path, 0)
+        val end = shuffled.size - if (beforeLast) 1 else 0
+        return of(rows + row, shuffled.take(end) + row + shuffled.drop(end))
+    }
 
     /** Adds a song directly after [current] in both orders, or first when nothing is current. */
     fun insertAfter(current: Long?, id: Long, path: String): PlayQueue =

@@ -20,6 +20,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import io.github.firstp1ck.quickshellmusic.TestApp
+import io.github.firstp1ck.quickshellmusic.awaitOrFail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import java.util.concurrent.CountDownLatch
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowBinder
 import android.media.MediaMetadata as SystemMetadata
@@ -234,6 +236,24 @@ class PublicPlayerTest {
         rig.until { rig.currentPath == "A.mp3" }
         rig.andSettle { other.pause() }
         rig.until { !rig.queue.isWanted }
+    }
+
+    @Test
+    fun `a seek of another app that waited does not move the song that came meanwhile`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        rig.until { other.isPlaying }
+        val id = rig.playlist("B.mp3")
+        val opened = CountDownLatch(1)
+        rig.app.documents.onOpen = { if (it.name == "B.mp3") opened.awaitOrFail() }
+        rig.queue.playPlaylist(id)
+        rig.until { rig.app.documents.opened.last() == "B.mp3" }
+        other.seekTo(30_000)
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle() }
+        opened.countDown()
+        rig.until { rig.currentPath == "B.mp3" }
+        rig.andPlay { }
+        assertTrue(rig.queue.positionMs < 30_000)
     }
 
     @Test

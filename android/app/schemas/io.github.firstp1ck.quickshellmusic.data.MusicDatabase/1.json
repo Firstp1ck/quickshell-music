@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "d435d0267b8b21dd3fc4646b3653e51b",
+    "identityHash": "06f940b7101d9852000f3bfba469c698",
     "entities": [
       {
         "tableName": "music_folder",
@@ -300,7 +300,7 @@
       },
       {
         "tableName": "playback_state",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `currentRowId` INTEGER, `positionMs` INTEGER NOT NULL, `shuffle` INTEGER NOT NULL, `repeat` TEXT NOT NULL, `listenId` INTEGER NOT NULL, `listenedMs` INTEGER NOT NULL, `counted` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`currentRowId`) REFERENCES `queue_entries`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `currentRowId` INTEGER, `positionMs` INTEGER NOT NULL, `shuffle` INTEGER NOT NULL, `repeat` TEXT NOT NULL, `listenId` INTEGER NOT NULL, `listenedMs` INTEGER NOT NULL, `counted` INTEGER NOT NULL, `shuffleHistory` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`currentRowId`) REFERENCES `queue_entries`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -348,6 +348,12 @@
             "columnName": "counted",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "shuffleHistory",
+            "columnName": "shuffleHistory",
+            "affinity": "TEXT",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -384,7 +390,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd435d0267b8b21dd3fc4646b3653e51b')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '06f940b7101d9852000f3bfba469c698')"
     ]
   }
 }

@@ -255,6 +255,86 @@ class QueuePlayerTest {
     }
 
     @Test
+    fun `previous goes back through the pass before, also after a restart`() {
+        shuffledQueue(5)
+        toEndOfPass()
+        rig.andPlay { next() }
+        val played = mutableListOf(rig.currentPath!!)
+        fun playOn(count: Int) = repeat(count) {
+            rig.andPlay { next() }
+            played += rig.currentPath!!
+        }
+        fun goBack(name: String, count: Int, interrupt: () -> Unit = {}) {
+            val way = played.takeLast(count + 1)
+            val before = way.dropLast(1).reversed()
+            val back = before.map {
+                interrupt()
+                rig.andPlay { previous() }
+                rig.currentPath
+            }
+            assertEquals("$name: $played", before, back)
+            // Forward again it is the same way, until a song would play twice in one pass.
+            val once = way.withIndex().takeWhile { (index, path) -> path !in way.take(index) }.map { it.value }
+            val forward = List(once.size - 1) { rig.andPlay { next() }.let { rig.currentPath } }
+            assertEquals("$name: $played", once.drop(1), forward)
+            repeat(way.size - once.size) { played.removeAt(played.lastIndex) }
+        }
+        playOn(4)
+        goBack("last song", 4)
+        goBack("last song, stopped", 4) { rig.restart() }
+        goBack("last song, ended", 4) { rig.crash() }
+        playOn(1)
+        goBack("first song", 5) { rig.crash() }
+        playOn(2)
+        goBack("second song", 5)
+
+        val gone = played[played.size - 3]
+        rig.andSettle { remove(rig.row(gone)) }
+        rig.andPlay { previous() }
+        assertEquals(played[played.size - 2], rig.currentPath)
+        rig.andPlay { previous() }
+        assertEquals("Skips the removed song", played[played.size - 4], rig.currentPath)
+    }
+
+    @Test
+    fun `an edit of the first song of a pass keeps the way back`() {
+        shuffledQueue(5)
+        var last: String
+        var first: String
+        var second: String
+        do {
+            toEndOfPass()
+            last = rig.currentPath!!
+            rig.andPlay { next() }
+            first = rig.currentPath!!
+            rig.andPlay { next() }
+            second = rig.currentPath!!
+        } while (second == last)
+        rig.andSettle { moveNext(rig.row(first)) }
+        rig.andPlay { next() }
+        assertEquals(first, rig.currentPath)
+        rig.andPlay { previous() }
+        assertEquals(second, rig.currentPath)
+        rig.andPlay { previous() }
+        assertEquals(last, rig.currentPath)
+    }
+
+    @Test
+    fun `an added song does not overtake play next during the last song of a pass`() {
+        shuffledQueue(5)
+        rig.addFile(rig.tree, "new.mp3", 60)
+        rig.inBackground { rig.app.scan() }
+        toEndOfPass()
+        val wanted = rig.upcomingPass[2]
+        rig.andSettle { moveNext(rig.row(wanted)) }
+        val pass = rig.upcomingPass
+        rig.andSettle { add("new.mp3") }
+        assertEquals(pass + "new.mp3", rig.upcomingPass)
+        rig.andPlay { next() }
+        assertEquals(wanted, rig.currentPath)
+    }
+
+    @Test
     fun `a restart around the start of a pass keeps the pass complete`() {
         val songs = shuffledQueue(5)
         for (restart in listOf<() -> Unit>({ rig.restart() }, { rig.crash() })) {

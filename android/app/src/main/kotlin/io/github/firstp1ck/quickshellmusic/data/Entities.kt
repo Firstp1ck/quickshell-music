@@ -107,6 +107,8 @@ enum class RepeatMode { OFF, ALL, ONE }
  *   repeat-one starts over. It lets the database reject a save that is older than the stored one.
  * @property listenedMs time heard in this listen
  * @property counted whether this listen already counts as a play
+ * @property shuffleHistory IDs of rows that played before the current shuffle pass, oldest first. The
+ *   last one is the row of this pass that follows them. Rows can repeat or be gone from the queue.
  */
 @Entity(
     tableName = "playback_state",
@@ -124,6 +126,7 @@ data class PlaybackState(
     val listenId: Long = 0,
     val listenedMs: Long = 0,
     val counted: Boolean = false,
+    val shuffleHistory: List<Long> = emptyList(),
 ) {
     init {
         require(id == SINGLE_ROW) { "playback_state has a single row" }

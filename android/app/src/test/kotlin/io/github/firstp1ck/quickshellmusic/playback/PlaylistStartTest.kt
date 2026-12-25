@@ -189,11 +189,64 @@ class PlaylistStartTest {
         rig.queue.add("C.mp3")
 
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS))
-        rig.until { rig.queued == listOf("B.mp3", "C.mp3") }
+        rig.until { rig.queued == listOf("A.mp3", "C.mp3") }
         assertFalse(rig.queue.isWanted)
-        answered.countDown()
         rig.andPlay { play() }
-        assertEquals("B.mp3", rig.currentPath)
+        assertEquals("A.mp3", rig.currentPath)
+        // The answer comes after other commands, so the playlist does not interrupt them.
+        answered.countDown()
+        rig.listen(1_000)
+        assertEquals(listOf("A.mp3", "C.mp3"), rig.queued)
+        assertEquals(emptyList<PlayerEvent>(), rig.events)
+    }
+
+    /** Taps a playlist whose only file does not answer in time, and expects that nothing changed. */
+    private fun tapSlowPlaylist(answer: () -> Unit) {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        val id = rig.playlist("B.mp3")
+        rig.app.documents.onOpen = { if (it.name == "B.mp3") answer() }
+        rig.queue.playPlaylist(id)
+        rig.until { rig.app.documents.opened.last() == "B.mp3" }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS))
+        rig.andSettle { saveNow() }
+        assertEquals(listOf("A.mp3"), rig.queued)
+        assertTrue(rig.player.isPlaying)
+    }
+
+    @Test
+    fun `a slow file starts its playlist once it opens`() {
+        val answered = CountDownLatch(1)
+        tapSlowPlaylist { answered.awaitOrFail() }
+        answered.countDown()
+        rig.until { rig.currentPath == "B.mp3" }
+        rig.andPlay { }
+        assertEquals(listOf("B.mp3"), rig.queued)
+    }
+
+    @Test
+    fun `the queue stays when a slow file cannot be opened in the end`() {
+        val answered = CountDownLatch(1)
+        tapSlowPlaylist {
+            answered.awaitOrFail()
+            throw FileNotFoundException()
+        }
+        answered.countDown()
+        rig.until { rig.events.isNotEmpty() }
+        assertEquals(listOf(PlayerEvent.NothingToPlay), rig.events)
+        assertEquals(listOf("A.mp3"), rig.queued)
+        assertTrue(rig.player.isPlaying)
+    }
+
+    @Test
+    fun `the queue stays when a file never answers`() {
+        val answered = CountDownLatch(1)
+        tapSlowPlaylist { answered.awaitOrFail() }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_LATE_MS))
+        rig.until { rig.events.isNotEmpty() }
+        assertEquals(listOf(PlayerEvent.NothingToPlay), rig.events)
+        assertEquals(listOf("A.mp3"), rig.queued)
+        answered.countDown()
     }
 
     @Test

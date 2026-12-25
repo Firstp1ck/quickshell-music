@@ -109,7 +109,7 @@ internal class PublicPlayer(
             Player.COMMAND_SEEK_TO_NEXT -> queue.next()
             Player.COMMAND_SEEK_TO_PREVIOUS -> queue.previous()
             Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM ->
-                queue.seekTo(if (positionMs == C.TIME_UNSET) 0 else positionMs)
+                queue.seekTo(if (positionMs == C.TIME_UNSET) 0 else positionMs, queue.current?.id)
             else -> Unit // Not offered.
         }
         return Futures.immediateVoidFuture()
