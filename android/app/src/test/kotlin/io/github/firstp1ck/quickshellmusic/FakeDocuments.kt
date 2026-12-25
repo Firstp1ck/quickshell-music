@@ -25,7 +25,9 @@ class FakeDocuments : DocumentsProvider() {
         val mime: String,
         var size: Long?,
         var modifiedAt: Long?,
-    )
+    ) {
+        var content: ByteArray = byteArrayOf('x'.code.toByte())
+    }
 
     val nodes = LinkedHashMap<String, Node>()
 
@@ -93,7 +95,7 @@ class FakeDocuments : DocumentsProvider() {
         val node = nodes[documentId] ?: throw FileNotFoundException()
         opened += node.name!!
         onOpen(node)
-        val content = File(context!!.cacheDir, "content").apply { writeText("x") }
+        val content = File(context!!.cacheDir, node.id).apply { writeBytes(node.content) }
         return ParcelFileDescriptor.open(content, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 

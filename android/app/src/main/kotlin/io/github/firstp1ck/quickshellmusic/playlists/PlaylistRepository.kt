@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import io.github.firstp1ck.quickshellmusic.data.MusicDatabase
 import io.github.firstp1ck.quickshellmusic.data.PlaylistEntryRow
 import io.github.firstp1ck.quickshellmusic.data.PlaylistRow
+import io.github.firstp1ck.quickshellmusic.playback.isCurrent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -19,7 +20,7 @@ enum class PlaylistResult {
     NOT_IN_LIBRARY,
     ALREADY_IN_PLAYLIST,
 
-    /** The playlist was edited or deleted since the user saw it. */
+    /** The playlist was edited or deleted since the user saw it, or another folder was chosen. */
     CHANGED,
 }
 
@@ -34,8 +35,17 @@ class PlaylistRepository(private val database: MusicDatabase) {
         }
         .distinctUntilChanged()
 
-    suspend fun create(name: String, paths: List<String>): PlaylistResult = database.withTransaction {
+    /**
+     * @param generation the folder generation [paths] were read from, or null if they come from the
+     *   app's own data. After another folder was chosen, the result is [PlaylistResult.CHANGED].
+     */
+    suspend fun create(
+        name: String,
+        paths: List<String>,
+        generation: Long? = null,
+    ): PlaylistResult = database.withTransaction {
         when {
+            generation != null && !database.isCurrent(generation) -> PlaylistResult.CHANGED
             !isValidPlaylistName(name) -> PlaylistResult.INVALID_NAME
             paths.isEmpty() -> PlaylistResult.NO_SONGS
             dao.nameExists(name) -> PlaylistResult.NAME_TAKEN
