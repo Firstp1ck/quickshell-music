@@ -196,9 +196,9 @@ side do not reach the other.
    `sha256sum -c` on it on a PC with both files in one folder.
 2. Open the APK. Android asks you to allow installs from your browser or file
    manager the first time.
-3. Open **Quickshell Music** and choose your music folder. Android does not allow
-   the top level of the storage or `Download` itself, so use a folder such as
-   `Music`.
+3. Open **Quickshell Music** and choose your music folder. From Android 11 on, the
+   top level of the storage and `Download` itself cannot be chosen, so use a
+   folder such as `Music`.
 
 To update, install the newer APK over the old one. Your playlists, favorites and
 play counts are kept. Uninstalling the app deletes them, but not your music.
