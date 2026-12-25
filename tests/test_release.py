@@ -63,6 +63,8 @@ case "$1" in
 esac
 ''')
         fake.chmod(0o755)
+        # publish-release.sh checks the remote tag only when this is set.
+        self.env.pop("GITHUB_SHA", None)
         self.env.update(PATH=str(fake.parent) + os.pathsep + self.env["PATH"],
                         PYTHONDONTWRITEBYTECODE="1", RELEASE_DISPATCH=str(self.root / "dispatch"))
         self.git("add", ".")
@@ -190,6 +192,57 @@ esac
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse((dist / "uploaded").exists())
                     self.assertFalse((dist / "published").exists())
+
+    def test_checksum_file_of_another_file_stops_before_upload(self):
+        apk_checksum = "Quickshell_Music-0.1.0.apk.sha256"
+        for name in ("Quickshell_Music-0.1.0-x86_64.AppImage",
+                     "Quickshell_Music-corresponding-sources.tar"):
+            with self.subTest(name):
+                dist = self.root / name
+                result = self.publish("true", dist, lambda dist: shutil.copyfile(
+                    dist / apk_checksum, dist / f"{name}.sha256"))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"Wrong checksum file for {name}\n", result.stderr)
+                self.assertFalse((dist / "uploaded").exists())
+
+    def tag_commit(self):
+        return self.git("rev-parse", "v0.1.0^{commit}").stdout.strip()
+
+    def assert_tag_refused(self, name, message, built):
+        dist = self.root / name
+        result = self.publish("true", dist, GITHUB_SHA=built)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(message, result.stderr)
+        self.assertFalse((dist / "uploaded").exists())
+        self.assertFalse((dist / "published").exists())
+
+    def test_unmoved_remote_tag_is_published(self):
+        built = self.tag_commit()
+        for kind in ("annotated", "lightweight"):
+            with self.subTest(kind):
+                if kind == "lightweight":
+                    self.git("push", "-f", "origin", f"{built}:refs/tags/v0.1.0")
+                    self.assertEqual(self.remote_tag(), built)
+                dist = self.root / kind
+                result = self.publish("true", dist, GITHUB_SHA=built)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((dist / "published").exists())
+
+    def test_moved_remote_tag_is_not_published(self):
+        built = self.tag_commit()
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        for kind, options in (("annotated", ("-a", "-m", "Moved tag")), ("lightweight", ())):
+            with self.subTest(kind):
+                self.git("tag", "-f", *options, "v0.1.0", head)
+                self.git("push", "-f", "origin", "v0.1.0")
+                self.assert_tag_refused(kind, f"Tag v0.1.0 now points to {head}", built)
+
+    def test_missing_or_unreadable_remote_tag_is_not_published(self):
+        built = self.tag_commit()
+        self.git("push", "origin", ":refs/tags/v0.1.0")
+        self.assert_tag_refused("missing", "Tag v0.1.0 is missing on origin", built)
+        self.git("remote", "set-url", "origin", str(self.root / "gone.git"))
+        self.assert_tag_refused("unreadable", "Cannot read tag v0.1.0 from origin", built)
 
 
 SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "/opt/android-sdk")
@@ -342,6 +395,35 @@ test "$1" != verify || echo "Signer #2 certificate SHA-256 digest: $(printf %064
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("env:ANDROID_KEYSTORE_PASSWORD\n", log.read_text())
         self.assertNotIn(PASSWORD, log.read_text())
+
+    def test_only_apksigner_sign_inherits_a_secret(self):
+        log = self.root / "environments"
+        for tool in ("dirname", "python3", "mkdir", "realpath", "mktemp", "base64", "zipalign",
+                     "apksigner", "sed", "aapt2", "sha256sum", "install", "rm"):
+            wrapper = self.root / "bin" / tool
+            # The original PATH keeps the helpers that apksigner itself starts out of the log.
+            wrapper.write_text(f"""#!/bin/sh
+seen=$(env | grep -Eo '^ANDROID_(KEYSTORE_BASE64|KEYSTORE_PASSWORD|KEY_ALIAS)=' | sort | tr -d '\\n')
+echo "{tool} ${{1-}} $seen" >> '{log}'
+PATH='{self.env["PATH"]}' exec '{shutil.which(tool)}' "$@"
+""")
+            wrapper.chmod(0o755)
+        result = self.sign(PATH=str(self.root / "bin") + os.pathsep + self.env["PATH"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [line.split(" ") for line in log.read_text().splitlines()]
+        self.assertLessEqual({"dirname", "python3", "base64", "zipalign", "aapt2"},
+                             {call[0] for call in calls})
+        self.assertEqual([(call[0], call[1], call[-1]) for call in calls if call[-1]],
+                         [("apksigner", "sign", "ANDROID_KEYSTORE_PASSWORD=")])
+
+    def test_failed_last_message_leaves_no_output(self):
+        with open("/dev/full", "w") as full:
+            result = subprocess.run(
+                ["bash", str(self.root / "packaging/sign-apk.sh"), str(self.unsigned), str(self.output)],
+                env=self.env, stdout=full, stderr=subprocess.PIPE, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.output.glob("*")), [])
+        self.assertEqual(list(self.work.iterdir()), [])
 
     def test_existing_signed_apk_is_kept(self):
         self.output.mkdir()

@@ -2,6 +2,9 @@
 # Signs an unsigned release APK and writes it with its checksum, but only after
 # the signed file matches version.py and the expected certificate.
 set -euo pipefail
+# No tool started below may inherit the secrets, except apksigner sign, which
+# gets the password. So this runs before the first external command.
+export -n ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 unsigned=${1:?Pass the unsigned APK}
 output=${2:?Pass the output directory}
@@ -16,9 +19,6 @@ fail() {
 for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_CERT_SHA256; do
     [[ -n ${!name:-} ]] || fail "Missing environment variable: $name"
 done
-# Only apksigner may see the secrets, not every tool started below.
-export -n ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD
-
 expected_certificate=${ANDROID_CERT_SHA256//:/}
 expected_certificate=${expected_certificate,,}
 [[ $expected_certificate =~ ^[0-9a-f]{64}$ ]] || fail 'ANDROID_CERT_SHA256 is not a SHA-256 fingerprint'
@@ -82,5 +82,5 @@ actual_id=${BASH_REMATCH[1]} actual_code=${BASH_REMATCH[2]} actual_name=${BASH_R
 
 (cd "$work" && sha256sum "$apk" > "$apk.sha256")
 install -m 644 -- "$work/$apk" "$work/$apk.sha256" "$output/"
-finished=1
 printf 'Signed %s\n' "$output/$apk"
+finished=1

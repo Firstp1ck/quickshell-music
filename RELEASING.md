@@ -18,7 +18,7 @@ If a failed release requires a new main commit, use `bash scripts/release.sh vX.
 
 ## Android version code
 
-Android only installs an update with a higher version code. The code comes from `quickshell/music/version.py` as `major * 10000 + minor * 100 + patch`, so 0.2.0 becomes 200 and 1.4.12 becomes 10412. The version must be `X.Y.Z` without leading zeros or a suffix, and minor and patch cannot be above 99. The signing script refuses anything else.
+Android refuses to install an APK with a lower version code than the installed app. The code comes from `quickshell/music/version.py` as `major * 10000 + minor * 100 + patch`, so 0.2.0 becomes 200 and 1.4.12 becomes 10412. The version must be `X.Y.Z` without leading zeros or a suffix, and minor and patch cannot be above 99. The signing script refuses anything else.
 
 ## Android signing key
 
@@ -27,10 +27,12 @@ The maintainer creates this key once, before the first release with an APK. Agen
 1. Create the key outside the repository. `keytool` asks for a password. Use a long one with only ASCII characters.
 
    ```sh
-   mkdir -p -m 700 ~/keys
-   keytool -genkeypair -keystore ~/keys/quickshell-music.p12 -storetype PKCS12 \
-     -alias quickshell-music -keyalg RSA -keysize 4096 -validity 10000 \
-     -dname "CN=Quickshell Music"
+   mkdir -p ~/keys
+   chmod 700 ~/keys
+   (umask 077
+    keytool -genkeypair -keystore ~/keys/quickshell-music.p12 -storetype PKCS12 \
+      -alias quickshell-music -keyalg RSA -keysize 4096 -validity 10000 \
+      -dname "CN=Quickshell Music")
    ```
 
 2. Back up the `.p12` file in a second place that is not this computer or GitHub. Keep the password in a password manager. GitHub does not show stored secrets again, so it is not a backup.
@@ -60,14 +62,16 @@ Do this on a real phone before every release with an APK. Sign the release candi
 
 ```bash
 android/gradlew -p android :app:assembleRelease
-export ANDROID_KEY_ALIAS=quickshell-music ANDROID_CERT_SHA256="<fingerprint>"
-read -rsp 'Keystore password: ' ANDROID_KEYSTORE_PASSWORD
-export ANDROID_KEYSTORE_PASSWORD
+IFS= read -rsp 'Keystore password: ' keystore_password
 ANDROID_KEYSTORE_BASE64=$(base64 -w0 ~/keys/quickshell-music.p12) \
+ANDROID_KEYSTORE_PASSWORD=$keystore_password \
+ANDROID_KEY_ALIAS=quickshell-music ANDROID_CERT_SHA256="<fingerprint>" \
   bash packaging/sign-apk.sh android/app/build/outputs/apk/release/app-release-unsigned.apk dist
 ```
 
-For the update test you need a second APK with a version code one lower. Copy the candidate to a separate checkout, set the version there to the one just before it and build and sign it the same way. For 0.2.1 that is 0.2.0, and for 0.2.0 it is 0.1.99. Never commit that version. Do not install an APK with a higher code than the release, because the phone would then refuse the release.
+For the update test you need a second APK with a version code one lower. Copy the candidate to a separate checkout, set the version there to the one just before it and build and sign it the same way. For 0.2.1 that is 0.2.0, and for 0.2.0 it is 0.1.99. Never commit that version. Do not install an APK with a higher code than the release, because the phone would then refuse the release. An equal code is accepted, so the published release installs over the tested candidate.
+
+Do the update test first, on a phone where the app is not installed yet. Repeating it on a phone that already has the candidate is a downgrade, which Android refuses. Use another phone without the app then. A second user profile does not help, because all profiles share the installed version. Never uninstall an app that holds real data to get around this.
 
 - Install the lower version, create a playlist and a favorite, then install the candidate over it. Both are still there.
 - Bluetooth and headset buttons play, pause and skip.
@@ -75,4 +79,4 @@ For the update test you need a second APK with a version code one lower. Copy th
 - Music plays for one hour with the screen off.
 - The lock screen shows "Private track" for a song in a `.NSFW` folder, without its title, artist or cover.
 
-Close the shell afterwards so the password does not stay in its environment.
+The password is only in the unexported shell variable `keystore_password`, so you can sign both APKs with it. Run `unset keystore_password` or close the shell afterwards.
