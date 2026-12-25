@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.test.core.app.ApplicationProvider
 import io.github.firstp1ck.quickshellmusic.data.MusicDatabase
 import io.github.firstp1ck.quickshellmusic.library.FolderReader
@@ -24,10 +23,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.rules.ExternalResource
 import org.robolectric.shadows.ShadowMediaMetadataRetriever
 import org.robolectric.shadows.util.DataSource
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -48,6 +51,8 @@ class TestApp : ExternalResource() {
 
     override fun before() {
         documents = FakeDocuments.install()
+        // Without this, Robolectric tells descriptors apart by identity, and no test could name one in advance.
+        DataSource.setFileDescriptorTransform { file, _ -> FileInputStream(file).channel.readText() }
         database = MusicDatabase.open(context)
         reader = FolderReader(context.contentResolver)
         scanner = newScanner()
@@ -56,6 +61,12 @@ class TestApp : ExternalResource() {
         history = HistoryRepository(database)
         playlists = PlaylistRepository(database)
         queue = QueueRepository(database)
+    }
+
+    private fun FileChannel.readText(): String {
+        val bytes = ByteBuffer.allocate(size().toInt())
+        read(bytes, 0)
+        return String(bytes.array())
     }
 
     override fun after() {
@@ -67,10 +78,13 @@ class TestApp : ExternalResource() {
 
     suspend fun scan(): ScanResult = scanner.start().await()
 
-    /** Chooses a folder and waits for the scan that follows. */
+    /** Chooses a folder and waits for the scan that the choice started. */
     suspend fun choose(tree: Uri, collection: NewFolder = NewFolder.SAME_COLLECTION) {
+        val before = scanner.latest
         assertNull(folder.choose(tree, collection))
-        scan()
+        val started = checkNotNull(scanner.latest) { "The choice started no scan" }
+        assertNotSame("The choice started no scan", before, started)
+        started.await()
     }
 
     /** A collection with [paths], chosen and scanned. */
@@ -83,14 +97,13 @@ class TestApp : ExternalResource() {
 
     suspend fun paths(): List<String> = library.songs.first().map { it.path }
 
-    fun tag(tree: Uri, node: FakeDocuments.Node, vararg tags: Pair<Int, String>) =
-        tags.forEach { (key, value) -> ShadowMediaMetadataRetriever.addMetadata(source(tree, node), key, value) }
+    fun tag(node: FakeDocuments.Node, vararg tags: Pair<Int, String>) =
+        tags.forEach { (key, value) -> ShadowMediaMetadataRetriever.addMetadata(source(node), key, value) }
 
-    fun breakTags(tree: Uri, node: FakeDocuments.Node) =
-        ShadowMediaMetadataRetriever.addException(source(tree, node), RuntimeException("not audio"))
+    fun breakTags(node: FakeDocuments.Node) =
+        ShadowMediaMetadataRetriever.addException(source(node), RuntimeException("not audio"))
 
-    private fun source(tree: Uri, node: FakeDocuments.Node) =
-        DataSource.toDataSource(context, DocumentsContract.buildDocumentUriUsingTree(tree, node.id))
+    private fun source(node: FakeDocuments.Node) = DataSource.toDataSource(node.id)
 
     companion object {
         const val TITLE = MediaMetadataRetriever.METADATA_KEY_TITLE

@@ -93,7 +93,8 @@ class FakeDocuments : DocumentsProvider() {
         val node = nodes[documentId] ?: throw FileNotFoundException()
         opened += node.name!!
         onOpen(node)
-        val content = File(context!!.cacheDir, "content").apply { writeText("x") }
+        // The content says which document a descriptor belongs to, which tags are looked up by.
+        val content = File(context!!.cacheDir, "content-$documentId").apply { writeText(documentId) }
         return ParcelFileDescriptor.open(content, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 

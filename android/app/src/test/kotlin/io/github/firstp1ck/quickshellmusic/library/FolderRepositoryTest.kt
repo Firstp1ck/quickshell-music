@@ -1,6 +1,7 @@
 package io.github.firstp1ck.quickshellmusic.library
 
 import android.net.Uri
+import io.github.firstp1ck.quickshellmusic.FakeDocuments
 import io.github.firstp1ck.quickshellmusic.TestApp
 import io.github.firstp1ck.quickshellmusic.data.PlaybackState
 import io.github.firstp1ck.quickshellmusic.playback.QueueRow
@@ -135,8 +136,79 @@ class FolderRepositoryTest {
         }
         app.documents.onQueryChildren = {}
         val empty = app.documents.root("empty")
-        assertEquals(FolderError.NO_SONGS, app.folder.choose(empty, NewFolder.SAME_COLLECTION))
+        for (collection in NewFolder.entries) {
+            assertEquals(FolderError.NO_SONGS, app.folder.choose(empty, collection))
+        }
 
+        assertEquals(before, data())
+        assertEquals(listOf(old), permissions())
+    }
+
+    @Test
+    fun `an empty folder is allowed while the library is empty`() = test {
+        app.choose(app.documents.root("first"))
+        for (collection in NewFolder.entries) {
+            val next = app.documents.root(collection.name)
+            app.choose(next, collection)
+            assertEquals(next, app.folder.folder.first())
+        }
+    }
+
+    @Test
+    fun `an old document ID is never combined with the new folder`() = test {
+        val old = app.collection("same.mp3", "old-only.mp3", name = "old")
+        app.library.toggleFavorite("old-only.mp3")
+        val state = PlaybackState(listenId = 1, counted = true)
+        assertTrue(app.history.recordPlay(app.queue.load().generation, "old-only.mp3", 50, state))
+        val new = app.documents.root("new")
+        app.documents.file(new, "same.mp3")
+        // In the new folder, the ID of the old file belongs to another file.
+        val id = app.documents.find("old-only.mp3").id
+        app.documents.nodes[id] =
+            FakeDocuments.Node(id, "other.mp3", app.documents.rootNode(new), "audio/mpeg", 10, 1_000)
+        val release = CountDownLatch(1)
+        var listings = 0
+        app.documents.onQueryChildren = { if (it.name == "new" && ++listings == 2) release.awaitOrFail() }
+
+        assertEquals(null, app.folder.choose(new, NewFolder.SAME_COLLECTION))
+        val uris = app.library.documentUris(listOf("old-only.mp3"))
+        release.countDown()
+        assertEquals(emptyMap<String, Uri>(), uris)
+        app.scanner.latest!!.await()
+
+        app.documents.file(new, "old-only.mp3")
+        app.scan()
+        val song = app.library.songs.first().single { it.path == "old-only.mp3" }
+        assertEquals(Triple(true, 1, 50L), Triple(song.favorite, song.plays, song.lastPlayedAt))
+    }
+
+    @Test
+    fun `cancelling during the last query changes nothing`() = test {
+        val old = usedCollection()
+        val before = data()
+        val new = app.documents.root("flat")
+        app.documents.file(new, "1.mp3")
+        var stopped = false
+        app.stopPlayback = { stopped = true }
+        val last = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var queries = 0
+        // The root is queried before and after the listing.
+        app.documents.onQueryDocument = {
+            if (++queries == 2) {
+                last.countDown()
+                release.awaitOrFail()
+            }
+        }
+        val choice = async(Dispatchers.IO) {
+            app.folder.choose(new, NewFolder.DIFFERENT_COLLECTION)
+        }
+        last.awaitOrFail()
+        choice.cancel()
+        release.countDown()
+        choice.cancelAndJoin()
+
+        assertFalse(stopped)
         assertEquals(before, data())
         assertEquals(listOf(old), permissions())
     }

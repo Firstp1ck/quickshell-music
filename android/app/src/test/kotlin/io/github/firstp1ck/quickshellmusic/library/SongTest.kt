@@ -61,6 +61,19 @@ class SongTest {
     }
 
     @Test
+    fun `treats sharp s like ss in order and search`() {
+        val songs = listOf("Strat.mp3", "Straße.mp3").map(::song)
+        assertEquals(listOf("Straße.mp3", "Strat.mp3"), songs.sorted(SongSort.FOLDER))
+
+        val found = { query: String, title: String ->
+            listOf(song("1.mp3", title = title)).search(query, SongSort.FOLDER).size
+        }
+        assertEquals(1, found("strasse", "Straße"))
+        assertEquals(1, found("straße", "STRASSE"))
+        assertEquals(1, found("STRAẞE", "Strasse"))
+    }
+
+    @Test
     fun `recognizes private paths by whole folder names`() {
         assertEquals(
             listOf(true, true, false, false),
