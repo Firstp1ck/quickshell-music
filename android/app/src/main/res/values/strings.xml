@@ -1,1 +1,5 @@
-<resources><string name="app_name">Quickshell Music</string></resources>
+<resources>
+    <string name="app_name">Quickshell Music</string>
+    <!-- Replaces the title of a private song outside the app. -->
+    <string name="private_track">Private track</string>
+</resources>
