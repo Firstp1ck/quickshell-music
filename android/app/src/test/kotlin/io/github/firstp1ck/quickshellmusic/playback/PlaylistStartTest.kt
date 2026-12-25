@@ -6,6 +6,7 @@ import io.github.firstp1ck.quickshellmusic.data.RepeatMode
 import io.github.firstp1ck.quickshellmusic.library.NewFolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -236,8 +237,17 @@ class PlaylistStartTest {
         val answered = CountDownLatch(1)
         rig.app.documents.onOpen = { if (it.name == "B.mp3") answered.awaitOrFail() }
         rig.app.documents.opened.clear()
-        rig.restart(whileStarting = { playPlaylist(id) })
-        rig.until { rig.app.documents.opened.lastOrNull() == "B.mp3" }
+        var isCollectionKnown = false
+        val watching = CoroutineScope(Dispatchers.Main)
+        rig.restart(whileStarting = {
+            playPlaylist(id)
+            // Asked after the player, so the player has its answer by then.
+            watching.launch {
+                rig.app.queue.collection.first()
+                isCollectionKnown = true
+            }
+        })
+        rig.until { isCollectionKnown && rig.app.documents.opened.lastOrNull() == "B.mp3" }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS))
         rig.andSettle { saveNow() }
         assertEquals(listOf("A.mp3"), rig.queued)
@@ -245,6 +255,18 @@ class PlaylistStartTest {
         rig.until { rig.currentPath == "B.mp3" }
         rig.andPlay { }
         assertEquals(listOf("B.mp3"), rig.queued)
+    }
+
+    @Test
+    fun `a file that opens during the change to another collection starts nothing`() {
+        val answered = CountDownLatch(1)
+        tapSlowPlaylist { answered.awaitOrFail() }
+        rig.inBackground { rig.queue.stopForFolderChange() }
+        answered.countDown()
+        idleForAMoment()
+        rig.andSettle { saveNow() }
+        assertFalse(rig.queue.isWanted)
+        assertEquals(listOf("A.mp3"), rig.queued)
     }
 
     @Test
@@ -465,28 +487,52 @@ class PlaylistStartTest {
         val free = CountDownLatch(1)
         rig.app.documents.onOpen = {
             if (it.name == "B.mp3" && busy.count > 0) {
-                thread {
-                    val database = rig.app.database.openHelper.writableDatabase
-                    database.beginTransaction()
-                    busy.countDown()
-                    free.await()
-                    database.endTransaction()
-                }
+                thread { keepDatabaseBusy(busy, free) }
                 busy.awaitOrFail()
             }
         }
         rig.queue.playPlaylist(id)
         rig.until { busy.count == 0L }
         // Nothing shows that the main thread knows the answer and waits for the database.
-        repeat(40) {
-            Thread.sleep(5)
-            shadowOf(Looper.getMainLooper()).idle()
-        }
+        idleForAMoment()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS + OPEN_FILES_LATE_MS))
         free.countDown()
         rig.until { rig.events.isNotEmpty() || rig.queued != listOf("A.mp3") }
         rig.andSettle { saveNow() }
         assertEquals(listOf(PlayerEvent.NothingToPlay), rig.events)
         assertEquals(listOf("A.mp3"), rig.queued)
+    }
+
+    @Test
+    fun `a database that is busy at the tap gives a start no more time`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        val id = rig.playlist("B.mp3")
+        val busy = CountDownLatch(1)
+        val free = CountDownLatch(1)
+        thread { keepDatabaseBusy(busy, free) }
+        busy.awaitOrFail()
+        rig.queue.playPlaylist(id)
+        idleForAMoment()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS + OPEN_FILES_LATE_MS))
+        free.countDown()
+        rig.until { rig.events.isNotEmpty() || rig.queued != listOf("A.mp3") }
+        rig.andSettle { saveNow() }
+        assertEquals(listOf(PlayerEvent.NothingToPlay), rig.events)
+        assertEquals(listOf("A.mp3"), rig.queued)
+    }
+
+    private fun keepDatabaseBusy(busy: CountDownLatch, free: CountDownLatch) {
+        val database = rig.app.database.openHelper.writableDatabase
+        database.beginTransaction()
+        busy.countDown()
+        free.await()
+        database.endTransaction()
+    }
+
+    /** Gives other threads time for an answer that nothing announces. */
+    private fun idleForAMoment() = repeat(40) {
+        Thread.sleep(5)
+        shadowOf(Looper.getMainLooper()).idle()
     }
 }

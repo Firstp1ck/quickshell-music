@@ -160,6 +160,8 @@ internal class QueuePlayer(
     suspend fun stopForFolderChange() = withContext(Dispatchers.Main) {
         turns.withLock {
             if (!released) {
+                // Its file could still open before the new collection is there.
+                lateStart?.cancel()
                 halt()
                 save()
                 publish()
@@ -290,19 +292,18 @@ internal class QueuePlayer(
      *
      * @param path the song the user saw there. If the playlist has another one there now, nothing happens.
      */
-    fun playPlaylist(id: Long, position: Int = 0, path: String? = null) = command { request ->
+    fun playPlaylist(id: Long, position: Int = 0, path: String? = null) = startPlaylist {
         val paths = pathsOf(id)
-        if (path != null && paths.getOrNull(position) != path) return@command
-        val start = PlaylistStart(paths, shuffled = false) { places ->
+        if (path != null && paths.getOrNull(position) != path) return@startPlaylist null
+        PlaylistStart(paths, shuffled = false) { places ->
             // A missing song is skipped, so the next one that exists starts.
             places.indexOfFirst { it >= position }.takeIf { it >= 0 } ?: places.lastIndex
         }
-        startPlaylist(request, start)
     }
 
     /** Replaces the queue with a playlist in random order. */
-    fun shufflePlaylist(id: Long) = command { request ->
-        startPlaylist(request, PlaylistStart(pathsOf(id), shuffled = true) { places -> random.nextInt(places.size) })
+    fun shufflePlaylist(id: Long) = startPlaylist {
+        PlaylistStart(pathsOf(id), shuffled = true) { places -> random.nextInt(places.size) }
     }
 
     /** @param block gets the number of this command, see [asked] */
@@ -359,13 +360,17 @@ internal class QueuePlayer(
         return Attempt(start, new, first, found, canOpenAny(upcoming.map { found.getValue(it.path) }.distinct()))
     }
 
-    /** @param request the number of the command, see [asked] */
-    private suspend fun startPlaylist(request: Long, start: PlaylistStart) {
+    /** @param read gets the playlist, or null if there is nothing to start */
+    private fun startPlaylist(read: suspend () -> PlaylistStart?) {
+        // From the tap, because reading the playlist can take long, too.
         val end = SystemClock.elapsedRealtime() + OPEN_FILES_MS + OPEN_FILES_LATE_MS
-        val attempt = attempt(start)
-        if (withTimeoutOrNull(OPEN_FILES_MS) { conclude(attempt, attempt.opens.await()) } == true) return
-        // The user has done something else since, which a late start would undo.
-        if (request == asked) startLate(attempt, end) else attempt.opens.cancel()
+        command { request ->
+            val attempt = attempt(read() ?: return@command)
+            val limit = minOf(OPEN_FILES_MS, end - SystemClock.elapsedRealtime())
+            if (withTimeoutOrNull(limit) { conclude(attempt, attempt.opens.await()) } == true) return@command
+            // The user has done something else since, which a late start would undo.
+            if (request == asked) startLate(attempt, end) else attempt.opens.cancel()
+        }
     }
 
     /**
