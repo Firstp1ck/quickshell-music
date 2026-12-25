@@ -83,6 +83,7 @@ One background service owns the Media3 player and the queue. The interface sends
 
 - **Queue rows** have their own ID, because the same song can be queued twice.
 - **Play next** puts the song directly after the current one, also with shuffle on. Media3 inserts songs at a random point in the shuffle order, so the service sets the order explicitly. The latest request plays first, as on the desktop.
+- **Add to queue** puts the song last, also in the shuffle order, so it never overtakes Play next. Several songs added with shuffle on therefore play in the order they were added.
 - **Play counting** adds up time while sound is playing. Pauses, buffering and seeking add nothing. Each listen counts once. Repeat-one starts a new listen on each loop. The count, the Last played entry and the "already counted" mark are saved together, so a restart neither repeats nor loses a play.
 - **Starting a playlist** replaces the queue and turns off repeat-one, as on the desktop. Missing songs are skipped and their number is shown. They stay visible in the playlist and can be removed. The start song is chosen by its position in the playlist, so duplicates work. If nothing can be played, the current queue stays. The desktop refuses to load such playlists, but phone copies are more often incomplete.
 - **Unplayable files**, such as WMA, stay visible in the library. Playing one shows a message and moves on to the next song. Playback stops when repeat-one is on, or after every queue row has failed once in a row.

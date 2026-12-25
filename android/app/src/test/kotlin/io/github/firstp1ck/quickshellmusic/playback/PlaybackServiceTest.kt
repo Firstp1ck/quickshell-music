@@ -45,6 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import java.io.FileNotFoundException
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 
@@ -262,6 +263,33 @@ class PlaybackServiceTest {
         client.playPlaylist(99)
         until { events.isNotEmpty() }
         assertEquals(listOf<PlayerEvent>(PlayerEvent.NothingToPlay), events)
+        collecting.cancel()
+    }
+
+    @Test
+    fun `a song that failed in the background is reported when the screen returns`() {
+        play("A.mp3")
+        client.disconnect()
+        until { released == 1 }
+        documents.onOpen = { throw FileNotFoundException() }
+        val intent = Intent(app, PlaybackService::class.java).setAction(PlaybackService.ACTION_BIND_SCREEN)
+        val queue = (service.onBind(intent) as PlaybackService.LocalBinder).queue
+        queue.addAndPlay("B.mp3")
+        until { queue.current?.path == "B.mp3" }
+        // It stops once it has given up on every song.
+        until { !queue.isWanted }
+
+        val events = mutableListOf<PlayerEvent>()
+        val collecting = CoroutineScope(Dispatchers.Main).launch { client.events.collect { events += it } }
+        until { true }
+        client.connect()
+        until { PlayerEvent.SongFailed("B.mp3") in events }
+        client.disconnect()
+        until { released == 2 }
+        val seen = events.size
+        client.connect()
+        repeat(20) { until { true } }
+        assertEquals("Every message comes once", seen, events.size)
         collecting.cancel()
     }
 

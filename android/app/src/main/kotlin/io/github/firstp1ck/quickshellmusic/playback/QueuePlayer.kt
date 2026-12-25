@@ -26,13 +26,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -73,10 +73,7 @@ internal class QueuePlayer(
     private val turns = Mutex()
     private val timer = clock.createHandler(player.applicationLooper, null)
     private val mutableState = MutableStateFlow<PlayerState?>(null)
-    private val mutableEvents = MutableSharedFlow<PlayerEvent>(
-        extraBufferCapacity = 16,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
+    private val waitingEvents = Channel<PlayerEvent>(capacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val mutableJumps = MutableStateFlow(0)
 
     private var released = false
@@ -107,7 +104,9 @@ internal class QueuePlayer(
 
     /** Null until the saved queue is loaded. */
     val state: StateFlow<PlayerState?> = mutableState.asStateFlow()
-    val events: SharedFlow<PlayerEvent> = mutableEvents.asSharedFlow()
+
+    /** Reaches one collector. What happens without one, as in the background, waits for the next. */
+    val events: Flow<PlayerEvent> = waitingEvents.receiveAsFlow()
 
     /** Changes whenever the position does not simply continue. */
     val jumps: StateFlow<Int> = mutableJumps.asStateFlow()
@@ -318,7 +317,7 @@ internal class QueuePlayer(
         val available = library.documentUris(paths)
         val songs = paths.withIndex().filter { it.value in available }
         if (songs.isEmpty()) {
-            mutableEvents.tryEmit(PlayerEvent.NothingToPlay)
+            waitingEvents.trySend(PlayerEvent.NothingToPlay)
             return
         }
         val rows = songs.mapIndexed { rank, song -> QueueRow(nextRowId++, song.value, rank) }
@@ -340,7 +339,7 @@ internal class QueuePlayer(
                     if (request != asked) return@launch
                     command {
                         if (opensLate) startPlaylist(it, paths, shuffled, checked = true, start)
-                        else mutableEvents.tryEmit(PlayerEvent.NothingToPlay)
+                        else waitingEvents.trySend(PlayerEvent.NothingToPlay)
                     }
                 }
                 return
@@ -348,7 +347,7 @@ internal class QueuePlayer(
             if (!opens) {
                 // The folder can have moved while the files were tried.
                 if (library.documentUris(paths) != available) return startPlaylist(request, paths, shuffled, start = start)
-                mutableEvents.tryEmit(PlayerEvent.NothingToPlay)
+                waitingEvents.trySend(PlayerEvent.NothingToPlay)
                 return
             }
         }
@@ -363,7 +362,7 @@ internal class QueuePlayer(
         playOn()
         save()
         val skipped = paths.size - songs.size
-        if (skipped > 0) mutableEvents.tryEmit(PlayerEvent.SongsSkipped(skipped))
+        if (skipped > 0) waitingEvents.trySend(PlayerEvent.SongsSkipped(skipped))
     }
 
     // Not a child of the wait, because a file provider that hangs cannot be interrupted.
@@ -486,7 +485,7 @@ internal class QueuePlayer(
 
     private fun failSong(row: QueueRow) {
         failed += row.id
-        mutableEvents.tryEmit(PlayerEvent.SongFailed(row.path))
+        waitingEvents.trySend(PlayerEvent.SongFailed(row.path))
         if (!player.playWhenReady || repeat == RepeatMode.ONE || queue.rows.all { it.id in failed }) {
             halt()
             return

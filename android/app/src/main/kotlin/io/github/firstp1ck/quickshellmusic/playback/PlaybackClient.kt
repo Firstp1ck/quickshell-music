@@ -56,7 +56,7 @@ class PlaybackClient(context: Context) {
     /** Null until the saved queue is loaded. Keeps its last value until the next connection has a newer one. */
     val state: StateFlow<PlayerState?> = mutableState.asStateFlow()
 
-    /** What happens while nobody collects is dropped. */
+    /** What happens without a connection arrives after the next [connect]. Collect before that, or it is dropped. */
     val events: SharedFlow<PlayerEvent> = mutableEvents.asSharedFlow()
 
     /** The song position in milliseconds. It ticks only while it is collected and music plays. */
