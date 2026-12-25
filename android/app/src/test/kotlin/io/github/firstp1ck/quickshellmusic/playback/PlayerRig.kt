@@ -88,7 +88,7 @@ class PlayerRig(
         clock = newClock(clock.elapsedRealtime())
     }
 
-    private fun startService() {
+    private fun startService(whileStarting: QueuePlayer.() -> Unit = {}) {
         replaceClock()
         main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         player = songPlayer(app.context, app.library, clock, timedByClock(app.context))
@@ -97,14 +97,19 @@ class PlayerRig(
         app.stopPlayback = { current.stopForFolderChange() }
         main.launch { current.events.collect { events += it } }
         queue.start()
+        queue.whileStarting()
         until { queue.state.value != null }
     }
 
-    /** Ends the service in the normal way and starts the next one. */
-    fun restart(whileStopped: () -> Unit = {}) {
+    /**
+     * Ends the service in the normal way and starts the next one.
+     *
+     * @param whileStarting gives commands before the new service has read anything
+     */
+    internal fun restart(whileStarting: QueuePlayer.() -> Unit = {}, whileStopped: () -> Unit = {}) {
         queue.release()
         whileStopped()
-        startService()
+        startService(whileStarting)
     }
 
     /** Continues from what is stored right now, as after a sudden end of the process. */

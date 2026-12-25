@@ -229,6 +229,47 @@ class PlaylistStartTest {
     }
 
     @Test
+    fun `a slow file also starts its playlist when it was tapped while the app started`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andSettle { add("A.mp3") }
+        val id = rig.playlist("B.mp3")
+        val answered = CountDownLatch(1)
+        rig.app.documents.onOpen = { if (it.name == "B.mp3") answered.awaitOrFail() }
+        rig.app.documents.opened.clear()
+        rig.restart(whileStarting = { playPlaylist(id) })
+        rig.until { rig.app.documents.opened.lastOrNull() == "B.mp3" }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS))
+        rig.andSettle { saveNow() }
+        assertEquals(listOf("A.mp3"), rig.queued)
+        answered.countDown()
+        rig.until { rig.currentPath == "B.mp3" }
+        rig.andPlay { }
+        assertEquals(listOf("B.mp3"), rig.queued)
+    }
+
+    @Test
+    fun `another collection ends a late start`() {
+        val answered = CountDownLatch(1)
+        var asked = false
+        tapSlowPlaylist {
+            // The scan of the other folder opens its files, too.
+            if (!asked) {
+                asked = true
+                answered.awaitOrFail()
+            }
+        }
+        val other = rig.app.documents.root("other")
+        rig.addFile(other, "B.mp3", 60)
+        rig.choose(other, NewFolder.DIFFERENT_COLLECTION)
+        rig.until { rig.queued.isEmpty() }
+        answered.countDown()
+        rig.andSettle { saveNow() }
+        rig.listen(1_000)
+        assertEquals(emptyList<String>(), rig.queued)
+        assertEquals(emptyList<PlayerEvent>(), rig.events)
+    }
+
+    @Test
     fun `the queue stays when a slow file cannot be opened in the end`() {
         val answered = CountDownLatch(1)
         tapSlowPlaylist {

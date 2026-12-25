@@ -131,7 +131,14 @@ internal class QueuePlayer(
         command { show(writer.load()) }
         scope.launch {
             saved.collection.collect { chosen ->
-                command { if (chosen > collection) show(writer.load()) }
+                // Not a command of the user. The first answer names the collection that is already shown,
+                // and can come after a tap on a playlist that waits for its files.
+                inTurn {
+                    if (chosen > collection) {
+                        lateStart?.cancel()
+                        show(writer.load())
+                    }
+                }
             }
         }
     }
