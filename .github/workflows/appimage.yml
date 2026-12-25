@@ -45,11 +45,85 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-  publish:
+  android-build:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the release tag matches main
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          version=$(PYTHONPATH=quickshell/music python3 -c 'from version import __version__; print(__version__)')
+          test "$RELEASE_TAG" = "v$version"
+          test "$(git rev-parse "$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
+      - name: Select Java 17 and install the Android SDK packages
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.2' 'build-tools;37.0.0'
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/aapt2"
+      - name: Test, lint and build the unsigned APK
+        run: android/gradlew -p android --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: quickshell-music-android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+  android-sign:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, android-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: android-release
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install the signing tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0'
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
+      - name: Download the unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name quickshell-music-android-unsigned --dir unsigned
+      - name: Sign and verify the APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: bash packaging/sign-apk.sh unsigned/app-release-unsigned.apk signed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: quickshell-music-android
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, android-sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Runs for one tag share a draft. An old upload must end before the next run checks and replaces it.
+    concurrency:
+      group: publish-${{ inputs.release_tag }}
+      # Otherwise a third run would cancel the waiting one, even if only that one may publish.
+      queue: max
     permissions:
       contents: write
       actions: read
@@ -57,11 +131,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Download the verified build
+      - name: Download the verified builds
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --name quickshell-music-x86_64 --dir dist
-      - name: Package sources with the AppImage and publish
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name quickshell-music-x86_64 --dir dist
+          gh run download "$GITHUB_RUN_ID" --name quickshell-music-android --dir dist
+      - name: Package sources with the AppImage and publish with the APK
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}

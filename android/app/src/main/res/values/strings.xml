@@ -1,0 +1,167 @@
+<resources>
+    <string name="app_name">Quickshell Music</string>
+    <!-- Replaces the title of a private song outside the app. -->
+    <string name="private_track">Private track</string>
+
+    <string name="library">Library</string>
+    <string name="queue">Queue</string>
+    <string name="playlists">Playlists</string>
+    <string name="favorites">Favorites</string>
+    <string name="last_played">Last played</string>
+    <plurals name="songs">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+
+    <string name="setup_title">Set up Quickshell Music</string>
+    <string name="setup_text">Choose the folder with your music. The app only reads it, and your files stay as they are.</string>
+    <string name="setup_hint">Android does not allow the top level of the storage or Download itself. Use a folder such as Music.</string>
+    <string name="choose_music_folder">Choose music folder</string>
+    <string name="checking_folder">Checking the folder…</string>
+    <string name="looking_for_songs">Looking for songs…</string>
+    <string name="reading_songs">Reading songs: %1$d of %2$d</string>
+    <string name="importing_playlists">Importing playlists…</string>
+
+    <string name="search_library">Search songs or folders</string>
+    <string name="search_favorites">Search favorites</string>
+    <string name="clear_search">Clear search</string>
+    <string name="sort_songs">Sort songs</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_most_played">Most played</string>
+    <string name="sort_last_played">Last played</string>
+    <string name="sort_title">Title A–Z</string>
+    <string name="sort_folder">Folder</string>
+
+    <string name="empty_library">This folder has no songs. Copy music into it and refresh the library, or choose another folder.</string>
+    <string name="empty_library_scanning">Your songs appear here while they are read.</string>
+    <string name="empty_search">No songs found</string>
+    <string name="empty_queue">Tap a song in Library to play it</string>
+    <string name="empty_playlists">Save the queue as a playlist, or import playlists from your music folder</string>
+    <string name="empty_favorites">Tap a song\'s star to add it here</string>
+    <string name="empty_favorites_search">No favorites found</string>
+    <string name="empty_recent">Songs appear here after ten seconds of listening</string>
+
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="previous">Previous song</string>
+    <string name="next">Next song</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="repeat">Repeat</string>
+    <string name="repeat_off">Off</string>
+    <string name="repeat_all">All songs</string>
+    <string name="repeat_one">One song</string>
+    <string name="position">Song position</string>
+    <string name="nothing_queued">Nothing queued</string>
+    <string name="favorite">Favorite</string>
+    <string name="favorite_song">Favorite: %s</string>
+    <string name="current_song">Current song</string>
+    <string name="missing_song">Missing from library</string>
+
+    <string name="open_song_menu">Open song menu</string>
+    <string name="song_menu">Song menu: %s</string>
+    <string name="play_now">Play now</string>
+    <string name="play_from_here">Play playlist from here</string>
+    <string name="play_next">Play next</string>
+    <string name="add_to_queue">Add to queue</string>
+    <string name="add_to_playlist">Add to playlist…</string>
+    <string name="add_to_favorites">Add to favorites</string>
+    <string name="remove_from_favorites">Remove from favorites</string>
+    <string name="remove_from_queue">Remove from queue</string>
+    <string name="remove_from_playlist">Remove from playlist</string>
+    <string name="plays_next">The song plays next</string>
+    <string name="added_to_queue">Added to the queue</string>
+    <string name="added_to_playlist">Added to “%s”</string>
+    <string name="choose_playlist">Add to playlist</string>
+    <string name="already_added">added</string>
+    <string name="no_playlists_yet">No playlists yet. Save the queue to create one.</string>
+
+    <string name="save_queue">Save queue</string>
+    <string name="save_queue_title">Save queue as playlist</string>
+    <string name="playlist_name">Playlist name</string>
+    <string name="save">Save</string>
+    <string name="queue_saved">Saved “%s”</string>
+    <string name="play_playlist">Play playlist: %s</string>
+    <string name="shuffle_playlist">Shuffle playlist: %s</string>
+    <string name="delete_playlist">Delete playlist: %s</string>
+    <string name="playlists_hint">Playing a playlist replaces the queue.</string>
+    <string name="expand">Show songs</string>
+    <string name="collapse">Hide songs</string>
+    <string name="expanded">Expanded</string>
+    <string name="collapsed">Collapsed</string>
+    <string name="delete_playlist_title">Delete playlist?</string>
+    <string name="delete_playlist_text">“%s” is deleted from the app. Your music files stay. This cannot be undone.</string>
+    <string name="delete">Delete</string>
+
+    <string name="more">More</string>
+    <string name="refresh_library">Refresh library</string>
+    <string name="change_folder">Change folder</string>
+    <string name="import_playlists">Import playlists</string>
+    <string name="licenses">Licenses</string>
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+    <string name="not_now">Not now</string>
+    <string name="try_again">Try again</string>
+    <string name="choose_folder">Choose folder</string>
+
+    <string name="same_collection_title">Same collection?</string>
+    <string name="same_collection_text">Does the new folder hold the same songs in another place? Then the app keeps your favorites, play counts, Last played, playlists and queue.</string>
+    <string name="same_collection_yes">Same songs, keep everything</string>
+    <string name="same_collection_no">Different songs…</string>
+    <string name="replace_collection_title">Start with a new collection?</string>
+    <string name="replace_collection_text">This deletes from the app:</string>
+    <string name="replace_collection_list">• Favorites\n• Play counts\n• Last played\n• Playlists\n• Queue</string>
+    <string name="replace_collection_warning">Your music files stay. This cannot be undone.</string>
+    <string name="replace_collection_confirm">Delete and switch</string>
+
+    <string name="offer_title">Import playlists?</string>
+    <plurals name="offer_text">
+        <item quantity="one">The music folder contains %d playlist file. The app can copy it. The file stays as it is.</item>
+        <item quantity="other">The music folder contains %d playlist files. The app can copy them. The files stay as they are.</item>
+    </plurals>
+    <string name="import_action">Import</string>
+    <string name="import_title">Playlist import</string>
+    <string name="import_done">Imported (%d)</string>
+    <string name="import_skipped">Skipped (%d)</string>
+    <plurals name="import_missing">
+        <item quantity="one">%d missing</item>
+        <item quantity="other">%d missing</item>
+    </plurals>
+    <string name="import_nothing_found">The music folder contains no playlist files. Copy .m3u8 files into it and import again.</string>
+    <string name="import_save_failed">The phone could not save all playlists. Some can already be imported. Free up storage and import again.</string>
+    <string name="import_superseded">The music folder changed during the import. Import again to get the playlists of the new folder.</string>
+    <string name="skip_unreadable">The file could not be read. Copy it to the phone again.</string>
+    <string name="skip_not_utf8">The file is not saved as UTF-8 text. Save it as UTF-8 and import again.</string>
+    <string name="skip_invalid_name">The file name cannot be used for a playlist. Rename the file and import again.</string>
+    <string name="skip_name_taken">A playlist with this name already exists. To import the file, delete that playlist or rename the file.</string>
+    <string name="skip_outside_folder">It lists songs outside the music folder. Remove those lines and import again.</string>
+    <string name="skip_no_entries">It lists no songs.</string>
+    <string name="skip_too_large">It is too large for a playlist. Split it into smaller files.</string>
+
+    <string name="folder_not_changed">The music folder was not changed.</string>
+    <string name="error_no_folder">No music folder is chosen yet. Choose one to see your songs.</string>
+    <string name="error_permission_lost">Android does not let the app read the folder. Choose it again.</string>
+    <string name="error_folder_missing">The folder was not found. If it is on an SD card, insert the card and try again. Otherwise choose another folder.</string>
+    <string name="error_query_failed">The folder could not be read. Try again, or choose another folder.</string>
+    <string name="error_tree_too_large">The folder has too many subfolders. Choose a smaller folder.</string>
+    <string name="error_no_songs">The folder contains no songs. Your library is unchanged. Check the folder, or choose another one.</string>
+    <string name="error_save_failed">The phone could not save the change. Free up storage and try again.</string>
+    <string name="error_no_picker">This phone has no app for choosing folders. Turn on the system app Files and try again.</string>
+
+    <string name="playlist_invalid_name">This name does not work. Use a shorter one, without / and without a dot at the start.</string>
+    <string name="playlist_name_taken">A playlist with this name already exists. Choose another name.</string>
+    <string name="playlist_no_songs">The queue is empty. Add songs before you save it.</string>
+    <string name="playlist_already_added">The song is already in this playlist.</string>
+    <string name="playlist_changed">The playlist has changed meanwhile, so nothing was done. Try again.</string>
+    <string name="song_not_in_library">The song is no longer in the library. Refresh the library to update the list.</string>
+    <string name="song_failed">“%s” cannot be played. The file is missing, damaged or in a format this phone does not support.</string>
+    <plurals name="songs_skipped">
+        <item quantity="one">%d missing song was skipped. You can remove it from the playlist.</item>
+        <item quantity="other">%d missing songs were skipped. You can remove them from the playlist.</item>
+    </plurals>
+    <string name="nothing_to_play">None of the playlist\'s songs are in the library. The queue is unchanged. Copy the songs to the phone and refresh the library.</string>
+</resources>

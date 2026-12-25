@@ -21,7 +21,8 @@ XDG directories for automated checks.
 | `quickshell/music/settings.py` | Validated shared TOML configuration and atomic compare-and-save |
 | `quickshell/music/launcher.py`, `setup.qml`, `SetupView.qml` | Launch modes and first-run setup |
 | `quickshell/music/deployment.py` | Per-user app installation and managed MPD service lifecycle |
-| `packaging/`, `.github/workflows/appimage.yml` | AppDir recipe, notices, smoke checks and CI artifact |
+| `packaging/`, `.github/workflows/appimage.yml` | AppDir recipe, notices, smoke checks, APK signing and the release workflow |
+| `android/` | Standalone Android app, see [Android app](#android-app) |
 | `quickshell/music/history.py` | Shared SQLite history, favorites and listening-time accounting |
 | `quickshell/music/library.py` | Music-tree discovery and opt-in completed-download import |
 | `waybar/`, `pypr/`, `hypr/`, `desktop/` | User integration samples |
@@ -83,6 +84,50 @@ The [README images](docs/images) render the real `Player.qml` and
 `SetupView.qml` components with fictional demo records under Qt's offscreen
 platform. They show interface states, not a connection to a live music
 collection or compositor behavior.
+
+## Android app
+
+`android/` is a separate Gradle project with one module, `:app`. It is written in
+Kotlin with Jetpack Compose, Media3 and Room, and shares no code with the desktop
+player. It takes only its version from `quickshell/music/version.py`.
+
+| Package below `io.github.firstp1ck.quickshellmusic` | Responsibility |
+| --- | --- |
+| `data` | Room database and its migrations |
+| `library` | Music folder, scan, tags and the private-song rule |
+| `playlists` | Playlist edits and `.m3u8` import |
+| `playback` | Media service, queue and play counting |
+| `ui` | Compose interface |
+
+The build needs Java 17 and an Android SDK with platform 37.2 and build tools
+37.0.0. With Google's command-line tools:
+
+```sh
+sdkmanager --install 'platforms;android-37.2' 'build-tools;37.0.0'
+```
+
+Set `ANDROID_HOME` to the SDK folder. Platform 37.0 or other build tools do not
+replace these versions: Gradle would try to download the missing ones into the
+SDK, which fails when that folder is read-only.
+
+From the repository root:
+
+```sh
+android/gradlew -p android :app:testDebugUnitTest :app:lintDebug
+android/gradlew -p android :app:assembleDebug
+android/gradlew -p android :app:assembleRelease
+```
+
+The tests run on the PC and need no phone or emulator. The debug build has the ID
+suffix `.debug`, so it installs next to the real app and never touches its data.
+`assembleRelease` writes an unsigned APK to
+`android/app/build/outputs/apk/release/app-release-unsigned.apk`. Android cannot
+install it until `packaging/sign-apk.sh` has signed it. See
+[the release procedure](RELEASING.md#android-signing-key).
+
+`tests/test_release.py` checks the signing script with a throwaway key. Those
+checks need `aapt2`, `apksigner` and `zipalign` from the build tools in `PATH`,
+`keytool` and an SDK platform. They are skipped when something is missing.
 
 ## Setup and persistence contract
 
@@ -146,8 +191,8 @@ image's own Python. This check passed locally for the built artifact.
 `RUN_TESTS=1` also runs Python and offscreen QML checks against that runtime.
 The GitHub workflow enables it and runs only when manually dispatched on `main`.
 It verifies the supplied release tag matches that main commit, then builds,
-checks and publishes the standalone AppImage and the source-inclusive bundle,
-each with its checksum. PRs, pushes and tags do not trigger builds.
+checks and publishes the standalone AppImage, the source-inclusive bundle and the
+signed Android APK, each with its checksum. PRs, pushes and tags do not trigger builds.
 See [the release procedure](RELEASING.md).
 Before publication, inspect the generated package inventory,
 license notices and source artifact. Bundle dependencies retain their own
