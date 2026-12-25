@@ -477,7 +477,8 @@ if __name__ == "__main__":
                 raise
         sys.exit(0)
     try:
-        client = Connection()
+        # MPD sometimes answers a seek only after 5 s when it follows noidle directly.
+        client = Connection(timeout=10)
         if mode in MODES:
             control(client, mode)
         elif mode == "watch-volume":

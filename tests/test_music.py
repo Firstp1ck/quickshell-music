@@ -463,7 +463,7 @@ assert playlist_files("Other") == ["x.wav", "#1 hit.wav"]
         send("start", file)
         until(lambda d: d.get("history", {}).get(file, {}).get("plays") == 1, 13)
         send("seek", "18")
-        until(lambda d: d["elapsed"] >= 17)
+        until(lambda d: d["elapsed"] >= 17, 10)
         until(lambda d: d["elapsed"] < 2)
         until(lambda d: d["history"][file]["plays"] == 2, 13)
         self.assertEqual([e["file"] for e in data.get("recent", [])], [file])
