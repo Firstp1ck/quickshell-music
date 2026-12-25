@@ -18,6 +18,7 @@ import org.robolectric.Shadows.shadowOf
 import java.io.FileNotFoundException
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 class PlaylistStartTest {
@@ -409,6 +410,40 @@ class PlaylistStartTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_LATE_MS))
         rig.until { rig.events.isNotEmpty() || rig.queued != listOf("A.mp3") }
         answered.countDown()
+        rig.andSettle { saveNow() }
+        assertEquals(listOf(PlayerEvent.NothingToPlay), rig.events)
+        assertEquals(listOf("A.mp3"), rig.queued)
+    }
+
+    @Test
+    fun `a database that is busy after the file has opened gives a start no more time`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        val id = rig.playlist("B.mp3")
+        val busy = CountDownLatch(1)
+        val free = CountDownLatch(1)
+        rig.app.documents.onOpen = {
+            if (it.name == "B.mp3" && busy.count > 0) {
+                thread {
+                    val database = rig.app.database.openHelper.writableDatabase
+                    database.beginTransaction()
+                    busy.countDown()
+                    free.await()
+                    database.endTransaction()
+                }
+                busy.awaitOrFail()
+            }
+        }
+        rig.queue.playPlaylist(id)
+        rig.until { busy.count == 0L }
+        // Nothing shows that the main thread knows the answer and waits for the database.
+        repeat(40) {
+            Thread.sleep(5)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS + OPEN_FILES_LATE_MS))
+        free.countDown()
+        rig.until { rig.events.isNotEmpty() || rig.queued != listOf("A.mp3") }
         rig.andSettle { saveNow() }
         assertEquals(listOf(PlayerEvent.NothingToPlay), rig.events)
         assertEquals(listOf("A.mp3"), rig.queued)

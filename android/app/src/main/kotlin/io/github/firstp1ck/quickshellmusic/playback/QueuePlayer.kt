@@ -2,6 +2,7 @@ package io.github.firstp1ck.quickshellmusic.playback
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -353,11 +354,11 @@ internal class QueuePlayer(
 
     /** @param request the number of the command, see [asked] */
     private suspend fun startPlaylist(request: Long, start: PlaylistStart) {
+        val end = SystemClock.elapsedRealtime() + OPEN_FILES_MS + OPEN_FILES_LATE_MS
         val attempt = attempt(start)
-        val opens = withTimeoutOrNull(OPEN_FILES_MS) { attempt.opens.await() }
-        if (opens != null && conclude(attempt, opens)) return
+        if (withTimeoutOrNull(OPEN_FILES_MS) { conclude(attempt, attempt.opens.await()) } == true) return
         // The user has done something else since, which a late start would undo.
-        if (request == asked) startLate(attempt) else attempt.opens.cancel()
+        if (request == asked) startLate(attempt, end) else attempt.opens.cancel()
     }
 
     /**
@@ -365,12 +366,14 @@ internal class QueuePlayer(
      *
      * One job with one deadline until the end, however often the folder moves. So the next command
      * can always cancel it, and [awaitCommands] sees it.
+     *
+     * @param end when to give up. Not a duration, because a busy database can delay this beyond any time limit.
      */
-    private fun startLate(first: Attempt) {
+    private fun startLate(first: Attempt, end: Long) {
         lateStart = scope.launch {
             var attempt = first
             try {
-                val concluded = withTimeoutOrNull(OPEN_FILES_LATE_MS) {
+                val concluded = withTimeoutOrNull(end - SystemClock.elapsedRealtime()) {
                     while (true) {
                         val opens = attempt.opens.await()
                         turns.withLock {
