@@ -40,16 +40,28 @@ internal class PlayQueue(val rows: List<QueueRow> = emptyList()) {
     fun insertAfter(current: Long?, id: Long, path: String): PlayQueue =
         QueueRow(id, path, 0).let { of(rows.plusAfter(current, it), shuffled.plusAfter(current, it)) }
 
-    /** Moves another row directly after [current] in both orders. */
-    fun moveAfter(current: Long, id: Long): PlayQueue {
+    /**
+     * Moves another row directly after [current].
+     *
+     * @param shuffledAfter the row it follows in the shuffle order. Null puts it first, see [nextPass].
+     */
+    fun moveAfter(current: Long, id: Long, shuffledAfter: Long?): PlayQueue {
         val row = getValue(id)
-        return of((rows - row).plusAfter(current, row), (shuffled - row).plusAfter(current, row))
+        return of((rows - row).plusAfter(current, row), (shuffled - row).plusAfter(shuffledAfter, row))
     }
 
-    /** Makes [id] the shuffle successor of [current], so a jump to it skips no waiting song. */
-    fun bringForward(current: Long, id: Long): PlayQueue {
+    /** Makes [id] play next with shuffle, so a jump to it skips no waiting song. See [moveAfter]. */
+    fun bringForward(id: Long, shuffledAfter: Long?): PlayQueue {
         val row = getValue(id)
-        return of(rows, (shuffled - row).plusAfter(current, row))
+        return of(rows, (shuffled - row).plusAfter(shuffledAfter, row))
+    }
+
+    /** Makes [id] the shuffle predecessor of [current], so that [current] plays again after it. */
+    fun bringBefore(current: Long, id: Long): PlayQueue {
+        val row = getValue(id)
+        val others = shuffled - row
+        val index = others.indexOfFirst { it.id == current }
+        return of(rows, others.take(index) + row + others.drop(index))
     }
 
     fun remove(id: Long): PlayQueue = getValue(id).let { of(rows - it, shuffled - it) }

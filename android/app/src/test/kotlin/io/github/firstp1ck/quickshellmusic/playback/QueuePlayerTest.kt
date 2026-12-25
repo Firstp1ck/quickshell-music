@@ -189,6 +189,72 @@ class QueuePlayerTest {
     }
 
     @Test
+    fun `an edit during the last song of a pass keeps the next pass complete`() {
+        val songs = shuffledQueue(5)
+        /** Makes the edit, given the announced pass, and expects the pass in the returned order. */
+        fun check(name: String, edit: (List<String>) -> List<String>) {
+            toEndOfPass()
+            val last = rig.currentPath!!
+            val pass = rig.upcomingPass
+            val expected = edit(pass)
+            if (rig.currentPath == last) rig.andPlay { next() }
+            val played = listOf(rig.currentPath!!) + List(4) { rig.andPlay { next() }.let { rig.currentPath!! } }
+            assertEquals("$name: $played", songs, played.sorted())
+            // The song that ended the pass before may come anywhere after the first.
+            assertEquals("$name: $played", expected, played - last)
+            assertNotEquals(name, last, played.first())
+        }
+        check("next one again") { rig.andSettle { moveNext(rig.row(it[0])) }; it }
+        check("another one") { rig.andSettle { moveNext(rig.row(it[2])) }; listOf(it[2]) + (it - it[2]) }
+        check("jump to the next one") { rig.andPlay { jumpTo(rig.row(it[0])) }; it }
+        check("jump to another one") { rig.andPlay { jumpTo(rig.row(it[2])) }; listOf(it[2]) + (it - it[2]) }
+        check("repeat again") { rig.andSettle { setRepeat(RepeatMode.ALL) }; it }
+
+        toEndOfPass()
+        val pass = rig.upcomingPass
+        rig.andSettle { remove(rig.row(pass[1])) }
+        assertEquals(pass - pass[1], rig.upcomingPass)
+        rig.andPlay { next() }
+        assertEquals(pass[0], rig.currentPath)
+    }
+
+    /** What plays after the last song of a pass. */
+    private val PlayerRig.upcomingPass get() = upcoming.drop(1)
+
+    @Test
+    fun `previous returns to the song before, also around the start of a pass`() {
+        val songs = shuffledQueue(5)
+        for (seed in 1..4) {
+            rig.random = Random(seed)
+            rig.restart()
+            val played = mutableListOf<String>()
+            fun playOn() {
+                rig.andPlay { next() }
+                played += rig.currentPath!!
+            }
+            toEndOfPass()
+            repeat(5) { playOn() }
+            val (before, last) = played.takeLast(2)
+            rig.andPlay { previous() }
+            assertEquals("Before the last song", before, rig.currentPath)
+            rig.andPlay { next() }
+            assertEquals(last, rig.currentPath)
+
+            rig.andPlay { next() }
+            val first = rig.currentPath
+            rig.andPlay { previous() }
+            assertEquals("Before the first song", last, rig.currentPath)
+            val pass = rig.upcoming
+            assertEquals(songs, pass.sorted())
+            assertEquals(listOf(last, first), pass.take(2))
+            for (path in pass.drop(1)) {
+                rig.andPlay { next() }
+                assertEquals(path, rig.currentPath)
+            }
+        }
+    }
+
+    @Test
     fun `a restart around the start of a pass keeps the pass complete`() {
         val songs = shuffledQueue(5)
         for (restart in listOf<() -> Unit>({ rig.restart() }, { rig.crash() })) {

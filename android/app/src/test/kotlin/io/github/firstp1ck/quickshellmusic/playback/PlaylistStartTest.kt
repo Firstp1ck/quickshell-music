@@ -1,6 +1,9 @@
 package io.github.firstp1ck.quickshellmusic.playback
 
+import android.os.Looper
+import io.github.firstp1ck.quickshellmusic.awaitOrFail
 import io.github.firstp1ck.quickshellmusic.data.RepeatMode
+import io.github.firstp1ck.quickshellmusic.library.NewFolder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,6 +11,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import java.io.FileNotFoundException
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
 
 @RunWith(RobolectricTestRunner::class)
 class PlaylistStartTest {
@@ -166,5 +173,63 @@ class PlaylistStartTest {
         rig.until { rig.queue.current != null }
         rig.andPlay { }
         assertEquals("A.mp3", rig.currentPath)
+    }
+
+    @Test
+    fun `a file that does not answer holds up neither pause nor later commands for long`() {
+        rig.songs("A.mp3", "B.mp3", "C.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        val id = rig.playlist("B.mp3")
+        val answered = CountDownLatch(1)
+        rig.app.documents.onOpen = { if (it.name == "B.mp3") answered.awaitOrFail() }
+        rig.queue.playPlaylist(id)
+        rig.until { rig.app.documents.opened.last() == "B.mp3" }
+        rig.queue.pause()
+        rig.until { !rig.queue.isWanted }
+        rig.queue.add("C.mp3")
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(OPEN_FILES_MS))
+        rig.until { rig.queued == listOf("B.mp3", "C.mp3") }
+        assertFalse(rig.queue.isWanted)
+        answered.countDown()
+        rig.andPlay { play() }
+        assertEquals("B.mp3", rig.currentPath)
+    }
+
+    @Test
+    fun `a song that cannot be opened is tried once, however often it is listed`() {
+        rig.songs("A.mp3")
+        val id = rig.playlist(*Array(500) { "A.mp3" })
+        rig.app.documents.opened.clear()
+        rig.app.documents.onOpen = { throw FileNotFoundException() }
+        rig.queue.playPlaylist(id)
+        rig.until { rig.events.size == 1 }
+        assertEquals(listOf("A.mp3"), rig.app.documents.opened.toList())
+    }
+
+    @Test
+    fun `a playlist starts from the new place when the folder moves meanwhile`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        val id = rig.playlist("B.mp3")
+        val old = rig.app.documents.find("B.mp3")
+        val moved = rig.app.documents.root("moved")
+        rig.addFile(moved, "A.mp3", 60)
+        rig.addFile(moved, "B.mp3", 60)
+        val gone = CountDownLatch(1)
+        rig.app.documents.onOpen = {
+            if (it === old) {
+                gone.awaitOrFail()
+                throw FileNotFoundException()
+            }
+        }
+        rig.app.documents.opened.clear()
+        rig.queue.playPlaylist(id)
+        rig.until { rig.app.documents.opened.isNotEmpty() }
+        rig.inBackground { rig.app.choose(moved, NewFolder.SAME_COLLECTION) }
+        gone.countDown()
+        rig.until { rig.queued == listOf("B.mp3") }
+        rig.andPlay { }
+        assertEquals(emptyList<PlayerEvent>(), rig.events)
     }
 }

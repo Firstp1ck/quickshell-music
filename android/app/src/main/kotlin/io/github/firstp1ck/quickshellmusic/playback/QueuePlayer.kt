@@ -21,6 +21,7 @@ import io.github.firstp1ck.quickshellmusic.library.LibraryRepository
 import io.github.firstp1ck.quickshellmusic.playlists.PlaylistRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.BufferOverflow
@@ -35,9 +36,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 
 internal const val SAVE_INTERVAL_MS = 15_000L
+
+/** How long a playlist start waits for its files. Other commands wait as long. */
+internal const val OPEN_FILES_MS = 2_000L
 
 /**
  * The one queue and the player that plays it. Use it on the main thread only.
@@ -83,6 +88,12 @@ internal class QueuePlayer(
             field = value
             queueUnsaved = true
         }
+
+    /**
+     * The row that played before the current one, if a new shuffle pass was made in between or for the
+     * song after. The shuffle order no longer knows it then.
+     */
+    private var beforeNewPass: Long? = null
 
     /** Rows that failed since a song last played. */
     private val failed = mutableSetOf<Long>()
@@ -148,7 +159,12 @@ internal class QueuePlayer(
 
     fun play() = command { if (current != null) playOn() }
 
-    fun pause() = command { player.pause() }
+    /** Silences the music at once, also while an earlier command still waits for a file. */
+    fun pause() {
+        if (!released) player.pause()
+        // Again in turn, because an earlier command can start music.
+        command { player.pause() }
+    }
 
     fun seekTo(positionMs: Long) = command { player.seekTo(positionMs) }
 
@@ -162,12 +178,18 @@ internal class QueuePlayer(
     /** Plays the previous song, or the first one again. */
     fun previous() = command {
         val row = current ?: return@command
-        playRow(queue.previous(row.id, shuffle, wrap = repeat != RepeatMode.OFF) ?: row)
+        val before = beforeNewPass?.takeIf { shuffle }?.let { queue[it] }
+        if (before != null) {
+            queue = queue.bringBefore(row.id, before.id)
+            applyShuffleOrder()
+        }
+        playRow(before ?: queue.previous(row.id, shuffle, wrap = repeat != RepeatMode.OFF) ?: row)
     }
 
     fun setShuffle(on: Boolean) = command {
         if (on == shuffle) return@command
         applyShuffle(on)
+        beforeNewPass = null
         val row = current
         if (on && row != null) {
             queue = queue.reshuffled(row.id, random)
@@ -177,8 +199,9 @@ internal class QueuePlayer(
     }
 
     fun setRepeat(mode: RepeatMode) = command {
+        val ready = isNextPassReady
         applyRepeat(mode)
-        prepareNextPass()
+        if (!ready) prepareNextPass()
         save()
     }
 
@@ -204,7 +227,7 @@ internal class QueuePlayer(
         val row = current ?: return@command
         if (rowId == row.id || queue[rowId] == null) return@command
         val from = queue.indexOf(rowId)
-        queue = queue.moveAfter(row.id, rowId)
+        queue = queue.moveAfter(row.id, rowId, shuffledAfter)
         player.moveMediaItem(from, queue.indexOf(rowId))
         applyShuffleOrder()
         save()
@@ -218,12 +241,13 @@ internal class QueuePlayer(
             if (next == null) finish() else seekToRow(next)
         }
         val index = queue.indexOf(rowId)
+        val ready = isNextPassReady
         queue = queue.remove(rowId)
         failed -= rowId
         player.removeMediaItem(index)
         if (queue.rows.isEmpty()) halt()
         applyShuffleOrder()
-        prepareNextPass()
+        if (!ready) prepareNextPass()
         save()
     }
 
@@ -272,7 +296,9 @@ internal class QueuePlayer(
         val place = order.indexOfFirst { it.id == first.id }
         val upcoming = order.drop(place) + if (repeat == RepeatMode.ALL) order.take(place) else emptyList()
         // A removed card or a lost permission makes every song unreadable. The player skips single ones.
-        if (!canOpenAny(upcoming.map { available.getValue(it.path) })) {
+        if (!canOpenAny(upcoming.map { available.getValue(it.path) }.distinct())) {
+            // The folder can have moved while the files were tried.
+            if (library.documentUris(paths) != available) return startPlaylist(paths, shuffled, start)
             mutableEvents.tryEmit(PlayerEvent.NothingToPlay)
             return
         }
@@ -289,11 +315,16 @@ internal class QueuePlayer(
         if (skipped > 0) mutableEvents.tryEmit(PlayerEvent.SongsSkipped(skipped))
     }
 
-    private suspend fun canOpenAny(songs: List<Uri>): Boolean = withContext(Dispatchers.IO) {
-        songs.any {
-            ensureActive()
-            files.canOpen(it)
+    /** Also true when the answer takes too long. Then the player finds out. */
+    private suspend fun canOpenAny(songs: List<Uri>): Boolean {
+        // Not a child of the wait, because a file provider that hangs cannot be interrupted.
+        val answer = scope.async(Dispatchers.IO) {
+            songs.any {
+                ensureActive()
+                files.canOpen(it)
+            }
         }
+        return withTimeoutOrNull(OPEN_FILES_MS) { answer.await() } ?: true.also { answer.cancel() }
     }
 
     /** Appends a song without saving. */
@@ -308,7 +339,7 @@ internal class QueuePlayer(
     private fun jump(row: QueueRow) {
         val from = current
         if (from != null && from.id != row.id) {
-            queue = queue.bringForward(from.id, row.id)
+            queue = queue.bringForward(row.id, shuffledAfter)
             applyShuffleOrder()
         }
         playRow(row)
@@ -362,14 +393,21 @@ internal class QueuePlayer(
 
     private val repeatsInNewOrder get() = shuffle && repeat == RepeatMode.ALL && queue.rows.size > 1
 
+    /** Whether the last song of a pass is current. The rows before it are then the next pass. */
+    private val isNextPassReady: Boolean
+        get() = repeatsInNewOrder && queue.order(shuffle = true).last().id == current?.id
+
+    /** The row that a queued song to play next follows in the shuffle order, or null for the first place. */
+    private val shuffledAfter: Long? get() = current?.id?.takeUnless { isNextPassReady }
+
     /**
      * Repeats a shuffled queue in a new order each time. It is decided when the last song starts, so
      * that the player can open the next one early.
      */
     private fun prepareNextPass() {
-        if (!repeatsInNewOrder) return
-        val last = queue.order(shuffle = true).last().id
-        if (current?.id != last) return
+        if (!isNextPassReady) return
+        val last = checkNotNull(current).id
+        if (beforeNewPass == null) beforeNewPass = queue.previous(last, shuffle = true, wrap = false)?.id
         queue = queue.nextPass(last, random)
         applyShuffleOrder()
     }
@@ -378,6 +416,7 @@ internal class QueuePlayer(
         if (!repeatsInNewOrder) return
         val order = queue.order(shuffle = true)
         if (previousRowId != order.last().id || current?.id != order.first().id) return
+        beforeNewPass = previousRowId
         queue = queue.beginPass(random)
         applyShuffleOrder()
     }
@@ -403,6 +442,7 @@ internal class QueuePlayer(
         val previousRowId = listen?.rowId
         listen = current?.let { Listen(++listenId, it.id, it.path) }
         listen?.setPlaying(player.isPlaying, now())
+        beforeNewPass = null
         beginPassAfter(previousRowId)
         prepareNextPass()
         save()
@@ -460,6 +500,7 @@ internal class QueuePlayer(
         queue = PlayQueue(new.rows)
         queueUnsaved = false
         failed.clear()
+        beforeNewPass = null
         listenId = new.state.listenId
         val row = new.state.currentRowId?.let { queue[it] }
         // Set before the player reports the row, so that restoring it is not a new listen.
