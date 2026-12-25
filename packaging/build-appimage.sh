@@ -40,7 +40,8 @@ if [[ ! -x "$coreutils/src/mv" ]]; then
 fi
 export PATH="$coreutils/src:$PATH"
 if [[ ${RUN_TESTS:-0} == 1 ]]; then
-    python3 -m unittest discover -s "$repo/tests" -v
+    # Root ignores write protection, so tests with read-only folders would fail without this.
+    setpriv --bounding-set=-dac_override python3 -m unittest discover -s "$repo/tests" -v
 fi
 export PATH="$qt/bin:$PATH" LD_LIBRARY_PATH="$qt/lib"
 if [[ ! -d "$work/quickshell/.git" ]]; then
