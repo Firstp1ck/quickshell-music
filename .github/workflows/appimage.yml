@@ -119,6 +119,10 @@ jobs:
     needs: [build, android-sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Runs for one tag share a draft. An old upload must end before the next run checks and replaces it.
+    concurrency:
+      group: publish-${{ inputs.release_tag }}
+      cancel-in-progress: false
     permissions:
       contents: write
       actions: read
