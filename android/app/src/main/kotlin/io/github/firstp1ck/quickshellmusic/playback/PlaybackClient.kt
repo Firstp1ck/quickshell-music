@@ -119,8 +119,14 @@ class PlaybackClient(context: Context) {
 
     fun remove(rowId: Long) = send { remove(rowId) }
 
-    /** @param position the row's place in the playlist, counted with missing songs */
-    fun playPlaylist(id: Long, position: Int = 0) = send { playPlaylist(id, position) }
+    fun playPlaylist(id: Long) = send { playPlaylist(id) }
+
+    /**
+     * Does nothing if the playlist was edited meanwhile and has another song at [position].
+     *
+     * @param position the row's place in the playlist, counted with missing songs
+     */
+    fun playPlaylistFrom(id: Long, position: Int, path: String) = send { playPlaylist(id, position, path) }
 
     fun shufflePlaylist(id: Long) = send { shufflePlaylist(id) }
 

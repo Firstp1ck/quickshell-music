@@ -229,7 +229,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
     fun play(target: SongTarget) = when (target.place) {
         Place.LIBRARY, Place.RECENT -> player.addAndPlay(target.path)
         Place.QUEUE -> player.jumpTo(target.rowId)
-        Place.PLAYLIST -> player.playPlaylist(target.playlistId, target.position)
+        Place.PLAYLIST -> player.playPlaylistFrom(target.playlistId, target.position, target.path)
     }
 
     fun playNext(target: SongTarget) {

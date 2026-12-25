@@ -46,6 +46,21 @@ class PlaylistStartTest {
     }
 
     @Test
+    fun `a tap on a list that was edited meanwhile starts no other song`() {
+        rig.songs("A.mp3", "B.mp3", "C.mp3")
+        rig.andPlay { addAndPlay("A.mp3") }
+        val id = rig.playlist("A.mp3", "B.mp3", "C.mp3")
+        rig.inBackground { rig.app.playlists.remove(id, 0, "A.mp3", listOf("A.mp3", "B.mp3", "C.mp3")) }
+        rig.queue.playPlaylist(id, 1, "B.mp3")
+        rig.inBackground { rig.queue.awaitCommands() }
+        assertEquals(listOf("A.mp3"), rig.queued)
+        rig.queue.playPlaylist(id, 0, "B.mp3")
+        rig.until { rig.queued.size == 2 }
+        rig.andSettle { }
+        assertEquals(listOf("B.mp3", "C.mp3"), rig.upcoming)
+    }
+
+    @Test
     fun `a missing entry starts with the next one that exists`() {
         rig.songs("A.mp3", "B.mp3")
         val id = rig.playlist("A.mp3", "missing.mp3", "B.mp3", "missing.mp3")

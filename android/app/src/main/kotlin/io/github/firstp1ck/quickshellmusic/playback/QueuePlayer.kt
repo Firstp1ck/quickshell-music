@@ -227,9 +227,15 @@ internal class QueuePlayer(
         save()
     }
 
-    /** Replaces the queue with a playlist and starts at [position], counted with missing songs. */
-    fun playPlaylist(id: Long, position: Int) = command {
-        startPlaylist(id, shuffled = false) { places ->
+    /**
+     * Replaces the queue with a playlist and starts at [position], counted with missing songs.
+     *
+     * @param path the song the user saw there. If the playlist has another one there now, nothing happens.
+     */
+    fun playPlaylist(id: Long, position: Int = 0, path: String? = null) = command {
+        val paths = pathsOf(id)
+        if (path != null && paths.getOrNull(position) != path) return@command
+        startPlaylist(paths, shuffled = false) { places ->
             // A missing song is skipped, so the next one that exists starts.
             places.indexOfFirst { it >= position }.takeIf { it >= 0 } ?: places.lastIndex
         }
@@ -237,7 +243,7 @@ internal class QueuePlayer(
 
     /** Replaces the queue with a playlist in random order. */
     fun shufflePlaylist(id: Long) = command {
-        startPlaylist(id, shuffled = true) { places -> random.nextInt(places.size) }
+        startPlaylist(pathsOf(id), shuffled = true) { places -> random.nextInt(places.size) }
     }
 
     private fun command(block: suspend () -> Unit) {
@@ -249,8 +255,10 @@ internal class QueuePlayer(
         }
     }
 
-    private suspend fun startPlaylist(id: Long, shuffled: Boolean, start: (places: List<Int>) -> Int) {
-        val paths = playlists.playlists.first().find { it.id == id }?.paths.orEmpty()
+    private suspend fun pathsOf(playlist: Long): List<String> =
+        playlists.playlists.first().find { it.id == playlist }?.paths.orEmpty()
+
+    private suspend fun startPlaylist(paths: List<String>, shuffled: Boolean, start: (places: List<Int>) -> Int) {
         val available = library.documentUris(paths)
         val songs = paths.withIndex().filter { it.value in available }
         if (songs.isEmpty()) {
