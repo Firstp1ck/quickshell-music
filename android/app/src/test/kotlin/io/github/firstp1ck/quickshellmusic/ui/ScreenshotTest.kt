@@ -79,12 +79,12 @@ class ScreenshotTest : ScreenTest() {
         val state = app.queue.load()
         for ((time, index) in listOf(3, 0, 8, 2, 0).withIndex()) {
             val counted = state.state.copy(listenId = time + 1L, counted = true)
-            app.history.recordPlay(state.generation, path(songs[index].first), 1_000L + time, counted)
+            app.history.recordPlay(state.collection, path(songs[index].first), 1_000L + time, counted)
         }
         val rows = listOf(0, 1, 4, 0, 6, 7).mapIndexed { index, song ->
             QueueRow(index + 1L, path(songs[song].first), index)
         }
-        app.queue.save(state.generation, rows, state.state.copy(currentRowId = 1, positionMs = 3_000, listenId = 9))
+        app.queue.save(state.collection, rows, state.state.copy(currentRowId = 1, positionMs = 3_000, listenId = 9))
     }
 
     /** All windows of the app as one picture. */

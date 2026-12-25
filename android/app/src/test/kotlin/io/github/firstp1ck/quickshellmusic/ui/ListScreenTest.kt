@@ -22,9 +22,9 @@ class ListScreenTest : ScreenTest() {
     private fun queue() = read { app.queue.load().rows.map { it.path } }
 
     private suspend fun queued(vararg paths: String) {
-        val generation = app.queue.load().generation
+        val collection = app.queue.load().collection
         val rows = paths.mapIndexed { index, path -> QueueRow(index + 1L, path, index) }
-        app.queue.save(generation, rows, PlaybackState(currentRowId = 1))
+        app.queue.save(collection, rows, PlaybackState(currentRowId = 1))
     }
 
     private val isCurrent =
@@ -173,7 +173,7 @@ class ListScreenTest : ScreenTest() {
         openWith("A.mp3", "B.mp3") {
             val state = app.queue.load()
             for ((time, path) in listOf("A.mp3", "B.mp3", "gone.mp3", "A.mp3").withIndex()) {
-                app.history.recordPlay(state.generation, path, 1_000L + time, state.state.copy(listenId = time + 1L, counted = true))
+                app.history.recordPlay(state.collection, path, 1_000L + time, state.state.copy(listenId = time + 1L, counted = true))
             }
         }
         tap(R.string.last_played)
