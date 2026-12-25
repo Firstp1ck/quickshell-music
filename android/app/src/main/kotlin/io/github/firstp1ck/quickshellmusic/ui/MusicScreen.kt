@@ -211,11 +211,13 @@ private fun CountHeading(model: MusicViewModel, tab: Tab, modifier: Modifier) = 
         Tab.PLAYLISTS -> Unit
         Tab.QUEUE -> {
             val queue by model.queue.collectAsStateWithLifecycle()
+            val collection by model.collection.collectAsStateWithLifecycle()
             songs(queue?.rows?.size)
             TextAction(
                 stringResource(R.string.save_queue),
                 { model.open(Overlay.SaveQueue) },
-                enabled = (queue?.total ?: 0) > 0,
+                // A new collection clears the queue, so there may be nothing left to save.
+                enabled = (queue?.total ?: 0) > 0 && !collection.changing,
                 prominent = true,
             )
         }

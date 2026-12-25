@@ -1,5 +1,6 @@
 package io.github.firstp1ck.quickshellmusic.ui
 
+import android.media.MediaMetadataRetriever
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -21,12 +23,15 @@ import io.github.firstp1ck.quickshellmusic.R
 import io.github.firstp1ck.quickshellmusic.data.RepeatMode
 import io.github.firstp1ck.quickshellmusic.read
 import io.github.firstp1ck.quickshellmusic.test
+import java.io.FileInputStream
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowMediaMetadataRetriever
+import org.robolectric.shadows.util.DataSource
 
 /** Library, Favorites, the song menu and the player bar. */
 class LibraryScreenTest : ScreenTest() {
@@ -180,6 +185,42 @@ class LibraryScreenTest : ScreenTest() {
         tap("A")
         see(text(R.string.song_failed, "A"))
         assertEquals(tree, read { app.folder.folder.first() })
+    }
+
+    @Test
+    fun `a success message and another tab leave the error for later`() {
+        openWith("A.mp3", "B.mp3")
+        row("A")
+        documents.nodes.remove(documents.find("A.mp3").id)
+        tap("A")
+        see(text(R.string.song_failed, "A"))
+        openMenu("B")
+        tap(R.string.add_to_queue)
+        see(R.string.added_to_queue)
+        waitUntilGone(text(R.string.added_to_queue))
+        see(text(R.string.song_failed, "A"))
+        tap(R.string.queue)
+        row("B")
+        see(text(R.string.song_failed, "A"))
+        tap(R.string.close)
+        waitUntilGone(text(R.string.song_failed, "A"))
+    }
+
+    @Test
+    fun `the list and the player bar show the same length`() {
+        // The player finds ten seconds in the file, the library's tags say a little more.
+        DataSource.setFileDescriptorTransform { file, _ -> String(FileInputStream(file).readBytes()) }
+        ShadowMediaMetadataRetriever.addMetadata(
+            DataSource.toDataSource(String(SONG)),
+            MediaMetadataRetriever.METADATA_KEY_DURATION,
+            "11000",
+        )
+        openWith("A.mp3")
+        tap("A")
+        waitForQueue("A.mp3")
+        waitUntilGone(text(R.string.nothing_queued))
+        until { compose.onAllNodesWithText("0:11").fetchSemanticsNodes().size == 2 }
+        assertFalse(isShown(hasText("0:10")))
     }
 
     @Test

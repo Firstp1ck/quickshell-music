@@ -78,11 +78,14 @@ data class MenuSong(val path: String, val song: Song?)
  * Everything the player bar shows except the position, which changes too often for it.
  *
  * @property path null when nothing is queued
+ * @property rowId the current queue row, which tells a song apart from the same song after it
+ * @property durationMs the player's length, which seeking uses
  */
 data class NowPlaying(
     val path: String? = null,
     val song: Song? = null,
     val playing: Boolean = false,
+    val rowId: Long? = null,
     val durationMs: Long? = null,
     val shuffle: Boolean = false,
     val repeat: RepeatMode = RepeatMode.OFF,
@@ -179,7 +182,7 @@ class MusicViewModel(private val app: MusicApp, private val saved: SavedStateHan
     val nowPlaying: StateFlow<NowPlaying> = combine(player.state.filterNotNull(), byPath) { state, found ->
         val path = state.current?.path
         val song = path?.let(found::get)
-        NowPlaying(path, song, state.playing, state.durationMs ?: song?.durationMs, state.shuffle, state.repeat)
+        NowPlaying(path, song, state.playing, state.currentRowId, state.durationMs ?: song?.durationMs, state.shuffle, state.repeat)
     }.flowOn(Dispatchers.Default).state(NowPlaying())
 
     val menuSong: StateFlow<MenuSong?> = combine(mutableOverlay, byPath) { overlay, found ->

@@ -1,18 +1,30 @@
 package io.github.firstp1ck.quickshellmusic.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import io.github.firstp1ck.quickshellmusic.R
 import io.github.firstp1ck.quickshellmusic.data.PlaybackState
+import io.github.firstp1ck.quickshellmusic.data.RepeatMode
+import io.github.firstp1ck.quickshellmusic.library.NewFolder
+import io.github.firstp1ck.quickshellmusic.playback.PlaybackClient
+import io.github.firstp1ck.quickshellmusic.playback.PlayerRig
 import io.github.firstp1ck.quickshellmusic.playback.QueueRow
 import io.github.firstp1ck.quickshellmusic.read
 import io.github.firstp1ck.quickshellmusic.test
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -21,17 +33,19 @@ import org.junit.Test
 class ListScreenTest : ScreenTest() {
     private fun queue() = read { app.queue.load().rows.map { it.path } }
 
-    private suspend fun queued(vararg paths: String) {
+    private suspend fun queued(vararg paths: String, repeat: RepeatMode = RepeatMode.OFF) {
         val generation = app.queue.load().generation
         val rows = paths.mapIndexed { index, path -> QueueRow(index + 1L, path, index) }
-        app.queue.save(generation, rows, PlaybackState(currentRowId = 1))
+        app.queue.save(generation, rows, PlaybackState(currentRowId = 1, repeat = repeat))
     }
 
     private val isCurrent =
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, app.getString(R.string.current_song))
 
+    private val position = hasContentDescription(app.getString(R.string.position))
+
     private fun menuOf(index: Int) = compose.onAllNodes(isRow("A"))[index]
-        .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        .performSemanticsAction(SemanticsActions.OnLongClick)
 
     @Test
     fun `the queue tells the same song's rows apart`() {
@@ -53,6 +67,78 @@ class ListScreenTest : ScreenTest() {
         tap(R.string.remove_from_queue)
         until { rows("A", "B") == listOf("A", "B") }
         assertEquals(listOf("A.mp3", "B.mp3"), queue())
+    }
+
+    @Test
+    fun `a drag does not seek the same song queued after itself`() = dragAcrossSongs("A.mp3", "A.mp3")
+
+    @Test
+    fun `a drag does not seek the next song of the same length`() = dragAcrossSongs("A.mp3", "B.mp3")
+
+    @Test
+    fun `a drag does not seek the next song of another length`() = dragAcrossSongs("A.mp3", "Long.mp3")
+
+    /** Drags on the first row and releases after the player has moved on to the second. */
+    private fun dragAcrossSongs(first: String, second: String) {
+        openWith("A.mp3", "B.mp3", files = {
+            documents.find("A.mp3").content = PlayerRig.wav(100)
+            documents.find("B.mp3").content = PlayerRig.wav(100)
+            documents.file(it, "Long.mp3").content = PlayerRig.wav(200)
+        }) {
+            // Robolectric plays a song at once. It has to stay the current one until it is paused.
+            queued(first, second, repeat = RepeatMode.ONE)
+        }
+        tap(R.string.play)
+        tap(R.string.pause)
+        see("1:40")
+        // Without this, a gesture that never seeks would pass the test.
+        find(position).performTouchInput { swipe(centerLeft, center) }
+        until { read { app.queue.load() }.state.positionMs > 30_000 }
+
+        find(position).performTouchInput {
+            down(center)
+            moveTo(percentOffset(0.8f, 0.5f))
+        }
+        // Removing the current row moves the player on and leaves it paused, so the position stays put.
+        val other = PlaybackClient(app)
+        compose.runOnIdle {
+            other.connect()
+            other.remove(1)
+        }
+        until { read { app.queue.load() }.state.currentRowId == 2L }
+        see("0:00")
+        find(position).performTouchInput {
+            moveTo(percentOffset(0.7f, 0.5f))
+            up()
+        }
+        compose.waitForIdle()
+        see("0:00")
+        compose.runOnIdle { other.disconnect() }
+    }
+
+    @Test
+    fun `save queue waits while the folder changes`() {
+        val tree = openWith("A.mp3") { queued("A.mp3") }
+        val stopped = CompletableDeferred<Unit>()
+        app.stopPlayback = { stopped.await() }
+        tap(R.string.queue)
+        row("A")
+        tap(R.string.save_queue)
+        find(hasSetTextAction()).performTextReplacement("Kept")
+        val save = hasText(text(R.string.save)) and hasClickAction()
+        find(save).assertIsEnabled()
+
+        app.collection.change(tree, NewFolder.DIFFERENT_COLLECTION)
+        see(R.string.checking_folder)
+        find(save).assertIsNotEnabled()
+        find(hasSetTextAction()).performImeAction()
+        compose.waitForIdle()
+        test { assertEquals(emptySet<String>(), playlistsByName().keys) }
+        backFromDialog()
+        find(hasText(text(R.string.save_queue))).assertIsNotEnabled()
+
+        stopped.complete(Unit)
+        waitUntilGone(text(R.string.checking_folder))
     }
 
     @Test
