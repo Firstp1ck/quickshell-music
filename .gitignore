@@ -5,8 +5,8 @@ handoffs/
 plans/archive/
 dist/
 *.AppImage
-android/.gradle/
-android/.kotlin/
+android/**/.gradle/
+android/**/.kotlin/
 android/**/build/
 android/local.properties
 *.jks
