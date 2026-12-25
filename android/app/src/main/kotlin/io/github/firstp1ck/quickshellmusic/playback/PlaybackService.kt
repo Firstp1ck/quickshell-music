@@ -34,7 +34,7 @@ class PlaybackService : MediaSessionService() {
         val app = application as MusicApp
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val player = songPlayer(this, app.library)
-        queue = QueuePlayer(player, scope, app.library, app.playlists, app.queue, app.playbackWriter)
+        queue = QueuePlayer(player, scope, app.library, app.playlists, app.queue, app.playbackWriter, contentResolver)
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_notification) },
         )

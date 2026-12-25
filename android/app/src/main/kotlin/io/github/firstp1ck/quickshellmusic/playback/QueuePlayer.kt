@@ -1,5 +1,6 @@
 package io.github.firstp1ck.quickshellmusic.playback
 
+import android.content.ContentResolver
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -21,6 +22,7 @@ import io.github.firstp1ck.quickshellmusic.playlists.PlaylistRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +46,7 @@ internal const val SAVE_INTERVAL_MS = 15_000L
  *
  * @param player plays the items of [songUri]. This class owns it and releases it.
  * @param scope runs on the main thread and ends with [release]
+ * @param files opens the songs of a playlist before it replaces the queue
  * @param clock the clock of [player]
  */
 @OptIn(UnstableApi::class)
@@ -54,6 +57,7 @@ internal class QueuePlayer(
     private val playlists: PlaylistRepository,
     private val saved: QueueRepository,
     private val writer: PlaybackWriter,
+    private val files: ContentResolver,
     private val clock: Clock = Clock.DEFAULT,
     private val random: Random = Random.Default,
 ) {
@@ -240,7 +244,7 @@ internal class QueuePlayer(
 
     private suspend fun startPlaylist(id: Long, shuffled: Boolean, start: (places: List<Int>) -> Int) {
         val paths = playlists.playlists.first().find { it.id == id }?.paths.orEmpty()
-        val available = library.documentUris(paths).keys
+        val available = library.documentUris(paths)
         val songs = paths.withIndex().filter { it.value in available }
         if (songs.isEmpty()) {
             mutableEvents.tryEmit(PlayerEvent.NothingToPlay)
@@ -248,10 +252,19 @@ internal class QueuePlayer(
         }
         val rows = songs.mapIndexed { rank, song -> QueueRow(nextRowId++, song.value, rank) }
         val first = rows[start(songs.map { it.index })]
+        val new = PlayQueue(rows).let { if (shuffled) it.reshuffled(first.id, random) else it }
+        val order = new.order(shuffled)
+        val place = order.indexOfFirst { it.id == first.id }
+        val upcoming = order.drop(place) + if (repeat == RepeatMode.ALL) order.take(place) else emptyList()
+        // A removed card or a lost permission makes every song unreadable. The player skips single ones.
+        if (!canOpenAny(upcoming.map { available.getValue(it.path) })) {
+            mutableEvents.tryEmit(PlayerEvent.NothingToPlay)
+            return
+        }
         applyShuffle(shuffled)
         if (repeat == RepeatMode.ONE) applyRepeat(RepeatMode.OFF)
         // Directly before the player gets it, because changing a mode reports the current row.
-        queue = PlayQueue(rows).let { if (shuffled) it.reshuffled(first.id, random) else it }
+        queue = new
         player.setMediaItems(rows.map { item(it.id, it.path) }, queue.indexOf(first.id), 0)
         applyShuffleOrder()
         prepareNextPass()
@@ -259,6 +272,13 @@ internal class QueuePlayer(
         save()
         val skipped = paths.size - songs.size
         if (skipped > 0) mutableEvents.tryEmit(PlayerEvent.SongsSkipped(skipped))
+    }
+
+    private suspend fun canOpenAny(songs: List<Uri>): Boolean = withContext(Dispatchers.IO) {
+        songs.any {
+            ensureActive()
+            files.canOpen(it)
+        }
     }
 
     /** Appends a song without saving. */

@@ -1,7 +1,9 @@
 package io.github.firstp1ck.quickshellmusic.playback
 
 import android.annotation.SuppressLint
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -22,6 +24,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import io.github.firstp1ck.quickshellmusic.library.LibraryRepository
 import kotlinx.coroutines.runBlocking
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InterruptedIOException
 
 /** Creates the player for [songUri] items, with everything a music app owes the rest of the phone. */
@@ -70,6 +73,16 @@ private fun DataSpec.atDocument(library: LibraryRepository): DataSpec {
         throw InterruptedIOException()
     }
     return withUri(document ?: throw FileNotFoundException("The song is not in the library"))
+}
+
+/** Blocks. Closes the file at once. */
+internal fun ContentResolver.canOpen(file: Uri): Boolean = try {
+    openFileDescriptor(file, "r").use { it != null }
+} catch (_: IOException) {
+    false
+} catch (_: RuntimeException) {
+    // Whatever another app's file provider throws, for example a SecurityException.
+    false
 }
 
 /**

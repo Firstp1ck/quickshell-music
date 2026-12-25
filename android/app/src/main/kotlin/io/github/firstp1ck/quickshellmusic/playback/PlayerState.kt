@@ -36,6 +36,6 @@ sealed interface PlayerEvent {
     /** A playlist started without [count] songs that are missing from the library. */
     data class SongsSkipped(val count: Int) : PlayerEvent
 
-    /** No song of the playlist is in the library. The queue is unchanged. */
+    /** No song of the playlist can be opened. The queue is unchanged. */
     data object NothingToPlay : PlayerEvent
 }
