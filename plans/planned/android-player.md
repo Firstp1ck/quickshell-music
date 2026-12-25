@@ -192,4 +192,14 @@ Google is introducing developer verification for apps installed outside the Play
 
 ## Problems
 
-None yet.
+- Gradle 9.9.3 cannot open its configuration cache when `~/.gradle/caches` is a
+  symlink. Setting `GRADLE_ENCRYPTION_KEY` for the build avoids it. CI is not
+  affected.
+- Installing `cage` with pacman would have broken other packages on the test
+  host. The device tests use a private unpacked copy instead.
+- The Waydroid container has no memory limit of its own, so free memory is
+  checked by hand before each device test.
+- `actionlint` is not installed and the release workflow has not run on GitHub.
+  Only its scripts are tested.
+- Bluetooth, headset buttons, phone calls and long playback with the screen off
+  need a real phone and are still open.

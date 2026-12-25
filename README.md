@@ -203,8 +203,8 @@ side do not reach the other.
 To update, install the newer APK over the old one. Your playlists, favorites and
 play counts are kept. Uninstalling the app deletes them, but not your music.
 
-The app is tested only on Android 13 and on one phone. Other versions and devices
-may behave differently.
+So far the app is tested only on Android 13 in the Waydroid emulator, not on a
+real phone. Other versions and devices may behave differently.
 
 ## Setup and help
 
