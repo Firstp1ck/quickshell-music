@@ -9,6 +9,8 @@ import io.github.firstp1ck.quickshellmusic.data.MusicDatabase
 import io.github.firstp1ck.quickshellmusic.data.MusicFolderRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -49,6 +51,9 @@ class FolderRepository(
     /**
      * Switches to [tree] as returned by the folder picker, and starts a scan.
      *
+     * A folder without songs is refused with [FolderError.NO_SONGS] while the library has songs,
+     * because clearing a collection cannot be undone.
+     *
      * @return null on success, otherwise why the folder cannot be used. Then nothing has changed.
      */
     suspend fun choose(tree: Uri, collection: NewFolder): FolderError? = choosing.withLock {
@@ -58,11 +63,11 @@ class FolderRepository(
             try {
                 resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val listing = folders.list(tree)
-                if (collection == NewFolder.SAME_COLLECTION &&
-                    listing.songs.isEmpty() && database.library().hasSongs()
-                ) {
+                if (listing.songs.isEmpty() && database.library().hasSongs()) {
                     throw FolderException(FolderError.NO_SONGS)
                 }
+                // The queries above block, so a cancellation during the last one is still unnoticed here.
+                currentCoroutineContext().ensureActive()
                 if (collection == NewFolder.DIFFERENT_COLLECTION) stopPlayback()
                 withContext(NonCancellable) {
                     store(tree, collection, listing)
@@ -93,7 +98,11 @@ class FolderRepository(
             database.history().clearStats()
             database.library().clear()
         } else {
-            updateDocumentIds(database, database.library().all().associateBy { it.path }, listing.songs)
+            val known = database.library().all().associateBy { it.path }
+            val paths = listing.songs.mapTo(HashSet()) { it.path }
+            // An old document ID combined with the new tree could open another file.
+            database.library().delete(known.values.filter { it.path !in paths })
+            updateDocumentIds(database, known, listing.songs)
         }
         database.folder().put(MusicFolderRow(treeUri = tree.toString(), generation = generation + 1))
     }

@@ -26,7 +26,8 @@ class FakeDocuments : DocumentsProvider() {
         var size: Long?,
         var modifiedAt: Long?,
     ) {
-        var content: ByteArray = byteArrayOf('x'.code.toByte())
+        /** Null stands for the document's ID, which lets a tag reader tell files apart by their descriptor. */
+        var content: ByteArray? = null
     }
 
     val nodes = LinkedHashMap<String, Node>()
@@ -95,7 +96,8 @@ class FakeDocuments : DocumentsProvider() {
         val node = nodes[documentId] ?: throw FileNotFoundException()
         opened += node.name!!
         onOpen(node)
-        val content = File(context!!.cacheDir, node.id).apply { writeBytes(node.content) }
+        val content = File(context!!.cacheDir, "content-$documentId")
+            .apply { writeBytes(node.content ?: documentId.toByteArray()) }
         return ParcelFileDescriptor.open(content, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 

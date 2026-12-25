@@ -12,6 +12,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface ScanState {
     data object Idle : ScanState
@@ -47,29 +49,36 @@ class LibraryScanner(
     private val mutableState = MutableStateFlow<ScanState>(ScanState.Idle)
     private var running: Deferred<ScanResult>? = null
 
+    // A cancelled scan can still sit in a blocking provider call, so the next one has to wait here.
+    private val scanning = Mutex()
+
     val state: StateFlow<ScanState> = mutableState.asStateFlow()
+
+    /** The scan started last, finished or not. */
+    internal val latest: Deferred<ScanResult>?
+        @Synchronized get() = running
 
     /** Starts a scan, or returns the one that is already running. */
     @Synchronized
-    fun start(): Deferred<ScanResult> = running?.takeIf { it.isActive } ?: launch(null)
+    fun start(): Deferred<ScanResult> = running?.takeIf { it.isActive } ?: launch()
 
     /** Cancels a running scan and starts over. Needed after a folder change. */
     @Synchronized
     fun restart(): Deferred<ScanResult> {
-        val old = running
-        old?.cancel()
-        return launch(old)
+        running?.cancel()
+        return launch()
     }
 
-    private fun launch(previous: Deferred<ScanResult>?): Deferred<ScanResult> = scope.async {
-        previous?.join()
-        mutableState.value = ScanState.Listing
-        val result = try {
-            scan()
-        } catch (_: SQLException) {
-            ScanResult.Failed(FolderError.SAVE_FAILED)
+    private fun launch(): Deferred<ScanResult> = scope.async {
+        scanning.withLock {
+            mutableState.value = ScanState.Listing
+            val result = try {
+                scan()
+            } catch (_: SQLException) {
+                ScanResult.Failed(FolderError.SAVE_FAILED)
+            }
+            result.also { mutableState.value = it }
         }
-        result.also { mutableState.value = it }
     }.also { running = it }
 
     private suspend fun scan(): ScanResult {
@@ -84,11 +93,7 @@ class LibraryScanner(
         var known = emptyMap<String, LibraryRow>()
         val listed = write(folder.generation) {
             known = database.library().all().associateBy { it.path }
-            if (listing.songs.isNotEmpty()) {
-                val paths = listing.songs.mapTo(HashSet()) { it.path }
-                database.library().delete(known.values.filter { it.path !in paths })
-                updateDocumentIds(database, known, listing.songs)
-            }
+            if (listing.songs.isNotEmpty()) updateDocumentIds(database, known, listing.songs)
         }
         if (!listed) return ScanResult.Superseded
         if (listing.songs.isEmpty() && known.isNotEmpty()) return ScanResult.Failed(FolderError.NO_SONGS)
@@ -100,6 +105,13 @@ class LibraryScanner(
             // Saved one by one, so an interrupted scan continues here instead of starting over.
             if (!write(folder.generation) { database.library().put(row) }) return ScanResult.Superseded
         }
+
+        // Removed last, so that a scan which cannot save the new rows keeps the old ones.
+        val paths = listing.songs.mapTo(HashSet()) { it.path }
+        val pruned = write(folder.generation) {
+            database.library().delete(known.values.filter { it.path !in paths })
+        }
+        if (!pruned) return ScanResult.Superseded
         return ScanResult.Finished(listing.songs.size)
     }
 

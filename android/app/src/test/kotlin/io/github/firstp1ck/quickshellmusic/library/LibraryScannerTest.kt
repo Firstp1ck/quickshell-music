@@ -10,6 +10,7 @@ import io.github.firstp1ck.quickshellmusic.awaitOrFail
 import io.github.firstp1ck.quickshellmusic.test
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,6 +19,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.FileNotFoundException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 class LibraryScannerTest {
@@ -58,8 +61,8 @@ class LibraryScannerTest {
         val tagged = app.documents.file(tree, "Folder/1.mp3")
         val blank = app.documents.file(tree, "Folder/2.mp3")
         val tags = arrayOf(TestApp.ARTIST to "Artist", TestApp.ALBUM to "Album", TestApp.DURATION to "61000")
-        app.tag(tree, tagged, TestApp.TITLE to "Title", *tags)
-        app.tag(tree, blank, TestApp.TITLE to "  ", TestApp.ALBUM to "")
+        app.tag(tagged, TestApp.TITLE to "Title", *tags)
+        app.tag(blank, TestApp.TITLE to "  ", TestApp.ALBUM to "")
         app.choose(tree)
 
         val (first, second) = app.library.songs.first()
@@ -70,7 +73,7 @@ class LibraryScannerTest {
     @Test
     fun `an unreadable file does not stop the scan and is not read again`() = test {
         val tree = app.documents.root("music")
-        app.breakTags(tree, app.documents.file(tree, "1.wma"))
+        app.breakTags(app.documents.file(tree, "1.wma"))
         app.documents.file(tree, "2.mp3")
         app.choose(tree)
         assertEquals(listOf("1.wma", "2.mp3"), app.paths())
@@ -83,7 +86,7 @@ class LibraryScannerTest {
     fun `a file that does not open keeps its tags and is tried again`() = test {
         val tree = app.documents.root("music")
         val node = app.documents.file(tree, "1.mp3")
-        app.tag(tree, node, TestApp.TITLE to "Title")
+        app.tag(node, TestApp.TITLE to "Title")
         app.choose(tree)
 
         node.size = 11
@@ -92,7 +95,7 @@ class LibraryScannerTest {
         assertEquals("Title", app.library.songs.first().single().title)
 
         app.documents.onOpen = {}
-        app.tag(tree, node, TestApp.TITLE to "New title")
+        app.tag(node, TestApp.TITLE to "New title")
         app.scan()
         assertEquals("New title", app.library.songs.first().single().title)
     }
@@ -275,5 +278,67 @@ class LibraryScannerTest {
         assertEquals("1.mp3" to true, song.path to song.favorite)
         assertEquals(1 to 50L, song.plays to song.lastPlayedAt)
         assertEquals(queue, app.queue.load())
+    }
+
+    private fun sql(statement: String) = app.database.openHelper.writableDatabase.execSQL(statement)
+
+    @Test
+    fun `a rename whose new row cannot be saved keeps the old one`() = test {
+        val tree = app.collection("old.mp3")
+        app.documents.remove(app.documents.find("old.mp3"))
+        app.documents.add(app.documents.rootNode(tree), "new.mp3", "audio/mpeg", 10, 1_000)
+        sql("CREATE TRIGGER full BEFORE INSERT ON library BEGIN SELECT RAISE(ABORT, 'full'); END")
+
+        assertKept(FolderError.SAVE_FAILED, "old.mp3")
+    }
+
+    @Test
+    fun `a scan superseded before it removes vanished songs removes nothing`() = test {
+        val tree = app.collection("1.mp3", "2.mp3")
+        app.documents.remove(app.documents.find("1.mp3"))
+        app.documents.file(tree, "3.mp3")
+        // The folder is chosen anew right after the last new row is saved.
+        sql("CREATE TRIGGER moved AFTER INSERT ON library BEGIN UPDATE music_folder SET generation = generation + 1; END")
+
+        assertEquals(ScanResult.Superseded, app.scan())
+        assertEquals(listOf("1.mp3", "2.mp3", "3.mp3"), app.paths())
+    }
+
+    @Test
+    fun `two restarts during a blocked provider call never overlap scans`() = test {
+        app.collection("1.mp3")
+        val blocked = CountDownLatch(1)
+        val overlapped = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val queries = AtomicInteger()
+        app.documents.onQueryDocument = {
+            if (queries.incrementAndGet() == 1) {
+                blocked.countDown()
+                release.awaitOrFail()
+            } else if (release.count > 0) {
+                overlapped.countDown()
+            }
+        }
+        app.scanner.start()
+        blocked.awaitOrFail()
+        app.scanner.restart()
+        val last = app.scanner.restart()
+
+        assertFalse("A second scan ran", overlapped.await(1, TimeUnit.SECONDS))
+        release.countDown()
+        assertEquals(ScanResult.Finished(1), last.await())
+        assertEquals(ScanResult.Finished(1), app.scanner.state.value)
+    }
+
+    @Test
+    fun `tags come from the one descriptor that opened`() = test {
+        val tree = app.documents.root("music")
+        app.tag(app.documents.file(tree, "1.mp3"), TestApp.TITLE to "Title")
+        var opens = 0
+        app.documents.onOpen = { if (++opens > 1) throw FileNotFoundException() }
+        app.choose(tree)
+
+        assertEquals("Title", app.library.songs.first().single().title)
+        assertEquals(listOf("1.mp3"), app.documents.opened)
     }
 }
