@@ -10,11 +10,14 @@ test -s "$notes"
 image="Quickshell_Music-$version-x86_64.AppImage"
 sources=Quickshell_Music-corresponding-sources.tar
 bundle="Quickshell_Music-$version-x86_64.tar"
+apk="Quickshell_Music-$version.apk"
 cd "$dist"
-sha256sum --check "$image.sha256" "$sources.sha256"
+sha256sum --check "$image.sha256" "$sources.sha256" "$apk.sha256"
+# --check takes the name from inside the file, so make sure it names this APK.
+[[ $(sha256sum "$apk") == "$(<"$apk.sha256")" ]] || { echo "Wrong checksum file for $apk" >&2; exit 1; }
 tar -cf "$bundle" "$image" "$image.sha256" "$sources" "$sources.sha256"
 sha256sum "$bundle" > "$bundle.sha256"
-assets=("$image" "$image.sha256" "$bundle" "$bundle.sha256")
+assets=("$image" "$image.sha256" "$bundle" "$bundle.sha256" "$apk" "$apk.sha256")
 # Fail before uploading rather than exceed GitHub's per-asset limit.
 [[ $(stat -c %s "$bundle") -lt 2147483648 ]]
 existing=$(gh api 'repos/{owner}/{repo}/releases' --jq ".[] | select(.tag_name == \"$tag\") | .draft")

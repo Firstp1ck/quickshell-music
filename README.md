@@ -10,7 +10,7 @@ The AppImage includes Quickshell, Qt, Python, MPD and the interface font. First-
 setup can create a separate MPD user service or connect to an existing MPD.
 The desktop integration samples target Hyprland with Lua configuration.
 
-**[Quick start](#quick-start)** · [Controls](#controls) · [Advanced setup](TECHNICAL.md) · [Development](DEVELOPMENT.md)
+**[Quick start](#quick-start)** · [Controls](#controls) · [Android app](#android-app) · [Advanced setup](TECHNICAL.md) · [Development](DEVELOPMENT.md)
 
 ## Quick start
 
@@ -177,6 +177,34 @@ before opting in. Normal playback does not require this feature.
 
 The Waybar label hides titles under a `.NSFW` path component. This only changes
 the bar label and tooltip; the player and other MPD clients can still see them.
+
+## Android app
+
+From the next release on, each release also contains an app for Android 10 or
+newer. It plays the music stored on your phone, with sound from the phone and
+without a PC or MPD. You get the same five views as on the desktop: Library,
+Queue, Playlists, Favorites and Last played.
+
+The app is separate from the desktop player and does not sync with it. Your
+queue, favorites and play counts stay on each device. **Import playlists** copies
+the `.m3u8` files from your music folder into the app once. Later changes on one
+side do not reach the other.
+
+1. On the phone, download `Quickshell_Music-<version>.apk` from
+   [GitHub Releases](https://github.com/Firstp1ck/quickshell-music/releases).
+   To check the download first, get the `.sha256` file as well and run
+   `sha256sum -c` on it on a PC with both files in one folder.
+2. Open the APK. Android asks you to allow installs from your browser or file
+   manager the first time.
+3. Open **Quickshell Music** and choose your music folder. Android does not allow
+   the top level of the storage or `Download` itself, so use a folder such as
+   `Music`.
+
+To update, install the newer APK over the old one. Your playlists, favorites and
+play counts are kept. Uninstalling the app deletes them, but not your music.
+
+The app is tested only on Android 13 and on one phone. Other versions and devices
+may behave differently.
 
 ## Setup and help
 
