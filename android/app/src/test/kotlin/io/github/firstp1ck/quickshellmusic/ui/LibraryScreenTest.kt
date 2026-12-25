@@ -29,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowMediaMetadataRetriever
 import org.robolectric.shadows.util.DataSource
@@ -223,6 +224,41 @@ class LibraryScreenTest : ScreenTest() {
         waitUntilGone(text(R.string.nothing_queued))
         until { compose.onAllNodesWithText("0:11").fetchSemanticsNodes().size == 2 }
         assertFalse(isShown(hasText("0:10")))
+    }
+
+    private fun tagSongs(artist: String, album: String) {
+        DataSource.setFileDescriptorTransform { file, _ -> String(FileInputStream(file).readBytes()) }
+        val source = DataSource.toDataSource(String(SONG))
+        ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_ARTIST, artist)
+        ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_ALBUM, album)
+        ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_DURATION, "10000")
+    }
+
+    @Test
+    fun `the player bar names the artist and the album`() {
+        tagSongs("The Quiet Hours", "Midnight Garden")
+        openWith("A.mp3")
+        tap("A")
+        waitForQueue("A.mp3")
+        // Once in the list and once in the player.
+        until { compose.onAllNodesWithText("The Quiet Hours / Midnight Garden").fetchSemanticsNodes().size == 2 }
+    }
+
+    @Test
+    fun `large text puts the play count below the artist`() {
+        RuntimeEnvironment.setFontScale(2f)
+        tagSongs("The Quiet Hours", "Midnight Garden")
+        openWith("A.mp3")
+        tap(R.string.sort_songs)
+        tap(R.string.sort_most_played)
+        fun part(text: String) = compose.onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        until { compose.onAllNodesWithText(plural(R.plurals.plays, 0)).fetchSemanticsNodes().isNotEmpty() }
+        val artist = part("The Quiet Hours / Midnight Garden")
+        val plays = part(plural(R.plurals.plays, 0))
+        val length = part("0:10")
+        assertTrue("$plays is not below $artist", plays.top >= artist.bottom)
+        assertEquals(plays.top, length.top)
+        assertEquals("The artist has the whole line", length.right, artist.right)
     }
 
     @Test

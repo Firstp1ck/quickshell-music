@@ -6,6 +6,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -41,6 +42,10 @@ internal object Type {
     val label = body.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
     val title = body.copy(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = Palette.primary)
 }
+
+/** Whether text is so large that a line has no room for a second thing next to a name. */
+@Composable
+internal fun isLargeText(): Boolean = LocalDensity.current.fontScale > 1.3f
 
 /** Lets Material's own parts, such as menus and text selection, follow the player's look. */
 @Composable

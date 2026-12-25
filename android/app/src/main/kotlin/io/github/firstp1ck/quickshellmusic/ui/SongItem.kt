@@ -120,10 +120,16 @@ internal fun SongItem(
 }
 
 @Composable
-private fun Details(song: Song, showPlays: Boolean) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Line(artistAndAlbum(song), Modifier.weight(1f), Type.small)
-    if (showPlays) Line(pluralStringResource(R.plurals.plays, song.plays, song.plays), style = Type.small)
-    song.durationMs?.let { Line(clock(it), style = Type.small) }
+private fun Details(song: Song, showPlays: Boolean) {
+    val names = artistAndAlbum(song)
+    val plays = if (showPlays) pluralStringResource(R.plurals.plays, song.plays, song.plays) else null
+    val ownLine = plays != null && isLargeText()
+    if (ownLine && names.isNotEmpty()) Line(names, style = Type.small)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Line(if (ownLine) plays else names, Modifier.weight(1f), Type.small)
+        if (plays != null && !ownLine) Line(plays, style = Type.small)
+        song.durationMs?.let { Line(clock(it), style = Type.small) }
+    }
 }
 
 internal fun artistAndAlbum(song: Song): String = listOf(song.artist, song.album).filter { it.isNotEmpty() }.joinToString(" / ")

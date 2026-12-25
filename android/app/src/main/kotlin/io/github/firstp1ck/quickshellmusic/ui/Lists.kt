@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -49,9 +48,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.firstp1ck.quickshellmusic.R
 import io.github.firstp1ck.quickshellmusic.library.SongSort
-
-/** Above this text size the name of the sorting would leave no room for the search text. */
-private const val LARGE_TEXT = 1.3f
 
 @Composable
 internal fun SearchRow(search: TextFieldState, label: String, sort: SongSort, onSort: (SongSort) -> Unit) {
@@ -77,7 +73,8 @@ internal fun SearchRow(search: TextFieldState, label: String, sort: SongSort, on
         Box {
             val name = stringResource(R.string.sort_songs)
             val current = stringResource(sort.label)
-            if (LocalDensity.current.fontScale > LARGE_TEXT) {
+            // Its name would leave no room for the search text.
+            if (isLargeText()) {
                 IconAction(R.drawable.ic_sort, name, { sorting = true }, state = current, tint = Palette.primary)
             } else {
                 Row(

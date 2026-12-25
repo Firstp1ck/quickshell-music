@@ -93,7 +93,7 @@ private fun SongTitle(now: NowPlaying, modifier: Modifier) = Column(
 ) {
     val title = now.path?.let { now.song?.title ?: fallbackTitle(it) }
     Line(title ?: stringResource(R.string.nothing_queued), style = Type.title.copy(fontSize = Type.body.fontSize))
-    val details = now.song?.let { song -> song.artist.ifEmpty { song.album } }.orEmpty()
+    val details = now.song?.let(::artistAndAlbum).orEmpty()
     // Kept while empty, so the bar does not change its height between songs.
     Line(details, style = Type.small)
 }

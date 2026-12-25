@@ -5,13 +5,16 @@ import android.graphics.Canvas
 import android.media.MediaMetadataRetriever
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import io.github.firstp1ck.quickshellmusic.FakeDocuments
 import io.github.firstp1ck.quickshellmusic.R
 import io.github.firstp1ck.quickshellmusic.playback.PlayerRig
 import io.github.firstp1ck.quickshellmusic.playback.QueueRow
+import io.github.firstp1ck.quickshellmusic.read
 import io.github.firstp1ck.quickshellmusic.test
 import org.junit.Assume.assumeNotNull
 import org.junit.Before
@@ -169,6 +172,25 @@ class ScreenshotTest : ScreenTest() {
         row("Paper Lanterns")
         openKeyboard(220)
         shoot("keyboard-landscape")
+        find(hasSetTextAction()).performTextReplacement("quiet")
+        waitUntilGone(isRow("Harbour Lights at the End of a Very Long Summer Evening"))
+        shoot("keyboard-landscape-search")
+    }
+
+    @Test
+    fun playlistWithRepeatedSong() {
+        library()
+        test {
+            val repeated = listOf(0, 1, 2, 3, 0).map { path(songs[it].first) }
+            app.playlists.create("Encore", repeated)
+        }
+        tap(R.string.playlists)
+        tap("Encore")
+        tap("Slow Morning")
+        until { read { app.queue.load().rows.size } == 5 }
+        find(hasContentDescription(text(R.string.next))).performClick()
+        until { read { app.queue.load().state.currentRowId == app.queue.load().rows.last().id } }
+        shoot("playlist-repeated")
     }
 
     @Test
@@ -207,14 +229,12 @@ class ScreenshotTest : ScreenTest() {
         tap(R.string.queue)
         row("Copper Sky")
         shoot(prefix + "queue")
-        if (prefix != "landscape-") {
-            tap(R.string.save_queue)
-            find(hasSetTextAction()).performTextReplacement("Evening")
-            tap(R.string.save)
-            see(R.string.playlist_name_taken)
-            shoot(prefix + "save-queue")
-            tap(R.string.cancel)
-        }
+        tap(R.string.save_queue)
+        find(hasSetTextAction()).performTextReplacement("Evening")
+        tap(R.string.save)
+        see(R.string.playlist_name_taken)
+        shoot(prefix + "save-queue")
+        tap(R.string.cancel)
         documents.remove(documents.find("Glass Mountain.mp3"))
         test { app.scanner.start().await() }
         tap(R.string.playlists)
