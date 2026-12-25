@@ -13,6 +13,15 @@ import kotlinx.coroutines.flow.Flow
 // Android 10 ships SQLite 3.22, so queries here cannot use ON CONFLICT DO UPDATE (3.24)
 // or window functions (3.25).
 
+/** Android 10's SQLite accepts at most 999 variables in one query. */
+const val MAX_QUERY_VALUES = 900
+
+private const val SONGS = """
+        SELECT l.path, l.title, l.artist, l.album, l.durationMs, l.modifiedAt,
+               COALESCE(s.plays, 0) AS plays, COALESCE(s.lastPlayedAt, 0) AS lastPlayedAt,
+               COALESCE(s.favorite, 0) AS favorite
+        FROM library l LEFT JOIN track_stats s ON s.path = l.path"""
+
 @Dao
 interface FolderDao {
     @Query("SELECT * FROM music_folder")
@@ -27,18 +36,18 @@ interface FolderDao {
 
 @Dao
 interface LibraryDao {
-    @Query(
-        """
-        SELECT l.path, l.title, l.artist, l.album, l.durationMs, l.modifiedAt,
-               COALESCE(s.plays, 0) AS plays, COALESCE(s.lastPlayedAt, 0) AS lastPlayedAt,
-               COALESCE(s.favorite, 0) AS favorite
-        FROM library l LEFT JOIN track_stats s ON s.path = l.path
-        """,
-    )
+    @Query(SONGS)
     fun observeSongs(): Flow<List<Song>>
+
+    @Query("$SONGS WHERE l.path = :path")
+    fun observeSong(path: String): Flow<Song?>
 
     @Query("SELECT * FROM library")
     suspend fun all(): List<LibraryRow>
+
+    /** @param paths at most [MAX_QUERY_VALUES] */
+    @Query("SELECT * FROM library WHERE path IN (:paths)")
+    suspend fun find(paths: List<String>): List<LibraryRow>
 
     @Query("SELECT EXISTS(SELECT 1 FROM library WHERE path = :path)")
     suspend fun contains(path: String): Boolean

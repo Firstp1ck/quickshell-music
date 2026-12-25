@@ -5,12 +5,14 @@ import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.MediaClock
 import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.test.utils.FakeClock
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
@@ -49,6 +51,9 @@ class PlayerRig(
     internal lateinit var queue: QueuePlayer
     lateinit var tree: Uri
 
+    /** Decides the shuffle orders of the next service. */
+    var random = Random(4)
+
     val events = mutableListOf<PlayerEvent>()
     val state: PlayerState get() = checkNotNull(queue.state.value)
     val currentPath: String? get() = state.current?.path
@@ -65,9 +70,11 @@ class PlayerRig(
             .apply(super.apply(base, description), description)
 
     override fun before() {
-        writer = PlaybackWriter(scope, app.queue, app.history)
+        writer = newWriter()
         startService()
     }
+
+    private fun newWriter() = PlaybackWriter(scope, app.database, app.queue, app.history)
 
     override fun after() {
         queue.release()
@@ -80,7 +87,7 @@ class PlayerRig(
         clock = newClock(clock.elapsedRealtime())
         main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         player = songPlayer(app.context, app.library, clock, timedByClock(app.context))
-        queue = QueuePlayer(player, main, app.library, app.playlists, app.queue, writer, clock, Random(4))
+        queue = QueuePlayer(player, main, app.library, app.playlists, app.queue, writer, app.context.contentResolver, clock, random)
         val current = queue
         app.stopPlayback = { current.stopForFolderChange() }
         main.launch { current.events.collect { events += it } }
@@ -89,15 +96,16 @@ class PlayerRig(
     }
 
     /** Ends the service in the normal way and starts the next one. */
-    fun restart() {
+    fun restart(whileStopped: () -> Unit = {}) {
         queue.release()
+        whileStopped()
         startService()
     }
 
     /** Continues from what is stored right now, as after a sudden end of the process. */
     fun crash() {
         settle()
-        writer = PlaybackWriter(scope, app.queue, app.history)
+        writer = newWriter()
         main.cancel()
         val dead = player
         startService()
@@ -150,6 +158,8 @@ class PlayerRig(
         queue.command()
         settle()
         until {
+            // The player may have started already without the main thread knowing it yet.
+            if (!player.isPlaying) handleMessages()
             // A player that waits for its file looks again after a while.
             if (!player.isPlaying) clock.advanceTime(10)
             player.isPlaying
@@ -172,6 +182,19 @@ class PlayerRig(
             handleMessages()
         }
         settle()
+    }
+
+    /** Lets time pass without the main thread noticing anything yet. */
+    fun listenWhileBusy(ms: Long) = clock.advanceTime(ms)
+
+    /** Makes every insert into these tables fail while [block] runs. */
+    fun withFullDisk(vararg tables: String, block: () -> Unit) {
+        val database = app.database.openHelper.writableDatabase
+        for (table in tables) {
+            database.execSQL("CREATE TRIGGER no_$table BEFORE INSERT ON $table BEGIN SELECT RAISE(FAIL, 'disk full'); END")
+        }
+        block()
+        for (table in tables) database.execSQL("DROP TRIGGER no_$table")
     }
 
     /** Lets time pass until [condition] holds. */
@@ -235,11 +258,50 @@ class PlayerRig(
     }
 }
 
-/** Robolectric's sound output plays a whole song at once, so the player's own clock sets the pace. */
+/**
+ * Robolectric's sound output plays a whole song at once, so the player's own clock sets the pace.
+ *
+ * Sound is handed over shortly before it is due, as with a real output. Otherwise the output could
+ * take everything that is loaded while the player loads no more, and both would wait forever.
+ */
 @OptIn(UnstableApi::class)
 fun timedByClock(context: Context) = RenderersFactory { handler, _, audio, _, _ ->
     val renderer = object : MediaCodecAudioRenderer(context, MediaCodecSelector.DEFAULT, handler, audio) {
+        private var soundWaits = false
+
         override fun getMediaClock(): MediaClock? = null
+
+        override fun isReady(): Boolean = soundWaits || super.isReady()
+
+        override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
+            soundWaits = false
+            super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
+        }
+
+        override fun onDisabled() {
+            soundWaits = false
+            super.onDisabled()
+        }
+
+        override fun processOutputBuffer(
+            positionUs: Long,
+            elapsedRealtimeUs: Long,
+            codec: MediaCodecAdapter?,
+            buffer: ByteBuffer?,
+            bufferIndex: Int,
+            bufferFlags: Int,
+            sampleCount: Int,
+            bufferPresentationTimeUs: Long,
+            isDecodeOnlyBuffer: Boolean,
+            isLastBuffer: Boolean,
+            format: Format,
+        ): Boolean {
+            soundWaits = bufferPresentationTimeUs > positionUs + 500_000
+            return !soundWaits && super.processOutputBuffer(
+                positionUs, elapsedRealtimeUs, codec, buffer, bufferIndex, bufferFlags, sampleCount,
+                bufferPresentationTimeUs, isDecodeOnlyBuffer, isLastBuffer, format,
+            )
+        }
     }
     arrayOf(renderer)
 }

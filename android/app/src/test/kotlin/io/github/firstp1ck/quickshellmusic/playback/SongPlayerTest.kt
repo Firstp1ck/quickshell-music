@@ -19,6 +19,8 @@ import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowPowerManager
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -88,7 +90,34 @@ class SongPlayerTest {
             val trace = StringWriter().also { entry.throwable?.printStackTrace(PrintWriter(it)) }
             "${entry.tag} ${entry.msg} $trace"
         }
-        assertTrue(log, "Playback error" in log)
+        assertTrue(log, "ExoPlayerImplInternal androidx.media3.exoplayer.ExoPlaybackException" in log)
         for (word in listOf("secret", "gone", "content:", "doc-")) assertFalse(log, word in log)
+    }
+
+    @Test
+    fun `a tag that Media3 cannot read stays out of the phone's log`() {
+        rig.songs("A.mp3")
+        rig.app.documents.find("A.mp3").content = flacWithComment("secret words without a name")
+        rig.andSettle { add("A.mp3") }
+        ShadowLog.clear()
+        rig.andSettle { play() }
+        rig.listenUntil { rig.events.isNotEmpty() }
+
+        val entry = ShadowLog.getLogsForTag("VorbisUtil").single()
+        assertEquals(android.util.Log.WARN, entry.type)
+        for (line in ShadowLog.getLogs()) assertFalse(line.msg, "secret" in line.msg)
+    }
+
+    /** A FLAC file's header without any sound. */
+    private fun flacWithComment(comment: String): ByteArray {
+        val text = comment.toByteArray()
+        val comments = ByteBuffer.allocate(12 + text.size).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0).putInt(1).putInt(text.size).put(text).array()
+        // 44,100 Hz, 2 channels, 16 bits, 44,100 samples
+        val format = (44_100L shl 44) or (1L shl 41) or (15L shl 36) or 44_100L
+        val info = ByteBuffer.allocate(34)
+            .putShort(4096).putShort(4096).put(ByteArray(6)).putLong(format).array()
+        return "fLaC".toByteArray() + byteArrayOf(0, 0, 0, 34) + info +
+            byteArrayOf(0x84.toByte(), 0, 0, comments.size.toByte()) + comments
     }
 }

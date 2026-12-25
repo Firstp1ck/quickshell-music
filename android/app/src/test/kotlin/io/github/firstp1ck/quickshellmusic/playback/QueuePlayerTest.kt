@@ -3,12 +3,14 @@ package io.github.firstp1ck.quickshellmusic.playback
 import io.github.firstp1ck.quickshellmusic.data.RepeatMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
 class QueuePlayerTest {
@@ -106,25 +108,106 @@ class QueuePlayerTest {
         }
     }
 
-    @Test
-    fun `shuffle plays every song once and starts a new round with repeat`() {
-        val songs = (0..5).map { "$it.mp3" }
-        rig.songs(*songs.toTypedArray())
-        songs.forEach { path -> rig.andSettle { add(path) } }
+    /** Plays on to the last song of the current pass. */
+    private fun toEndOfPass() {
+        fun atEnd() = rig.state.current == PlayQueue(rig.state.queue).order(true).last()
+        repeat(rig.queued.size) { if (!atEnd()) rig.andPlay { next() } }
+        assertTrue(atEnd())
+    }
+
+    private fun shuffledQueue(size: Int): List<String> {
+        val songs = (0 until size).map { "$it.mp3" }
+        queueOf(*songs.toTypedArray())
         rig.andSettle { setRepeat(RepeatMode.ALL) }
         rig.andSettle { setShuffle(true) }
-        val played = listOf("0.mp3") + List(15) {
-            rig.andPlay { next() }
-            rig.currentPath!!
+        return songs
+    }
+
+    @Test
+    fun `every pass of a repeated shuffle plays each song once in a new order`() {
+        val songs = shuffledQueue(5)
+        for (seed in 1..4) {
+            rig.random = Random(seed)
+            rig.restart()
+            // Starts a pass with the current song, whatever the one before did.
+            rig.andSettle { setShuffle(false) }
+            rig.andSettle { setShuffle(true) }
+            val played = mutableListOf(rig.currentPath!!)
+            repeat(songs.size * 6 - 1) {
+                val announced = rig.upcoming[1]
+                rig.andPlay { next() }
+                assertEquals("The next song is known early", announced, rig.currentPath)
+                played += rig.currentPath!!
+            }
+            val passes = played.chunked(songs.size)
+            passes.forEach { assertEquals("Seed $seed: $played", songs, it.sorted()) }
+            for ((old, new) in passes.zipWithNext()) assertNotEquals("Seed $seed: $played", old.last(), new.first())
+            assertTrue(passes.toSet().size > 1)
+            // The song that ended a pass is not bound to one place in the next.
+            assertTrue(passes.zipWithNext { old, new -> new.indexOf(old.last()) }.toSet().size > 1)
         }
-        // The last song of a round is the first one of the next round.
-        val rounds = played.windowed(songs.size, step = songs.size - 1)
-        assertEquals(3, rounds.size)
-        rounds.forEach { assertEquals(songs, it.sorted()) }
-        val cycles = rounds.map { round -> round.indexOf("0.mp3").let { round.drop(it) + round.take(it) } }
-        assertTrue(cycles.toSet().size > 1)
         rig.andSettle { setShuffle(false) }
         assertEquals(songs, rig.queued)
+    }
+
+    @Test
+    fun `two songs take turns in a repeated shuffle`() {
+        shuffledQueue(2)
+        val played = List(6) { rig.andPlay { next() }.let { rig.currentPath } }
+        for ((old, new) in played.zipWithNext()) assertNotEquals(old, new)
+    }
+
+    @Test
+    fun `a repeated shuffle passes to the next round by itself`() {
+        rig.songs("0.mp3" to 3, "1.mp3" to 3, "2.mp3" to 3)
+        listOf("0.mp3", "1.mp3", "2.mp3").forEach { path -> rig.andSettle { add(path) } }
+        rig.andSettle { setRepeat(RepeatMode.ALL) }
+        rig.andSettle { setShuffle(true) }
+        rig.andPlay { play() }
+        val played = mutableListOf(rig.currentPath!!)
+        repeat(8) {
+            rig.listenUntil { rig.currentPath != played.last() }
+            played += rig.currentPath!!
+        }
+        played.chunked(3).forEach { assertEquals(listOf("0.mp3", "1.mp3", "2.mp3"), it.sorted()) }
+    }
+
+    @Test
+    fun `play next during the last song of a pass still plays next`() {
+        val songs = shuffledQueue(5)
+        rig.addFile(rig.tree, "new.mp3", 60)
+        rig.inBackground { rig.app.scan() }
+        toEndOfPass()
+        val last = rig.currentPath!!
+        rig.andSettle { playNext("new.mp3") }
+        assertEquals(listOf(last, "new.mp3"), rig.upcoming.take(2))
+        rig.andPlay { next() }
+        assertEquals("new.mp3", rig.currentPath)
+        val next = List(6) { rig.andPlay { next() }.let { rig.currentPath!! } }
+        assertEquals((songs + "new.mp3").sorted(), next.sorted())
+        assertNotEquals("new.mp3", next.first())
+    }
+
+    @Test
+    fun `a restart around the start of a pass keeps the pass complete`() {
+        val songs = shuffledQueue(5)
+        for (restart in listOf<() -> Unit>({ rig.restart() }, { rig.crash() })) {
+            toEndOfPass()
+            val last = rig.currentPath
+            val announced = rig.upcoming
+            restart()
+            assertEquals(announced, rig.upcoming)
+
+            rig.andPlay { next() }
+            assertEquals(announced[1], rig.currentPath)
+            val pass = rig.upcoming
+            assertEquals(songs, pass.sorted())
+            assertNotEquals(last, pass.first())
+            restart()
+            assertEquals(pass, rig.upcoming)
+            val played = listOf(rig.currentPath!!) + List(4) { rig.andPlay { next() }.let { rig.currentPath!! } }
+            assertEquals(pass, played)
+        }
     }
 
     @Test

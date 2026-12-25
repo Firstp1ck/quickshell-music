@@ -1,5 +1,6 @@
 package io.github.firstp1ck.quickshellmusic.playback
 
+import android.content.ContentResolver
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -21,6 +22,7 @@ import io.github.firstp1ck.quickshellmusic.playlists.PlaylistRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +46,7 @@ internal const val SAVE_INTERVAL_MS = 15_000L
  *
  * @param player plays the items of [songUri]. This class owns it and releases it.
  * @param scope runs on the main thread and ends with [release]
+ * @param files opens the songs of a playlist before it replaces the queue
  * @param clock the clock of [player]
  */
 @OptIn(UnstableApi::class)
@@ -54,6 +57,7 @@ internal class QueuePlayer(
     private val playlists: PlaylistRepository,
     private val saved: QueueRepository,
     private val writer: PlaybackWriter,
+    private val files: ContentResolver,
     private val clock: Clock = Clock.DEFAULT,
     private val random: Random = Random.Default,
 ) {
@@ -66,11 +70,11 @@ internal class QueuePlayer(
     )
     private val mutableJumps = MutableStateFlow(0)
 
-    private var generation = 0L
+    private var released = false
+    private var collection = 0L
     private var nextRowId = 1L
     private var listenId = 0L
     private var listen: Listen? = null
-    private var lastPlay: CountedPlay? = null
     private var shuffle = false
     private var repeat = RepeatMode.OFF
     private var queueUnsaved = false
@@ -98,21 +102,21 @@ internal class QueuePlayer(
         player.addListener(Events())
     }
 
-    /** Restores the saved queue, paused and without opening a file, and follows folder changes. */
+    /** Restores the saved queue, paused and without opening a file, and follows changes to another collection. */
     fun start() {
-        command {
-            // The service before this one may still be saving.
-            writer.flush()
-            show(saved.load())
-        }
+        // Waits for the service before this one, which may still be saving.
+        command { show(writer.load()) }
         scope.launch {
-            saved.generation.collect { command(::adoptCollection) }
+            saved.collection.collect { chosen ->
+                command { if (chosen > collection) show(writer.load()) }
+            }
         }
     }
 
     /** Saves the state and releases the player. */
     fun release() {
         if (state.value != null) save()
+        released = true
         timer.removeCallbacksAndMessages(null)
         scope.cancel()
         player.release()
@@ -125,12 +129,17 @@ internal class QueuePlayer(
      */
     suspend fun stopForFolderChange() = withContext(Dispatchers.Main) {
         turns.withLock {
-            halt()
-            save()
-            publish()
+            if (!released) {
+                halt()
+                save()
+                publish()
+            }
             writer.flush()
         }
     }
+
+    /** Returns when every command given before has finished or was cancelled by [release]. */
+    suspend fun awaitCommands() = turns.withLock { }
 
     /** Whether the user wants music now. Also true while a call or a slow file interrupts it. */
     val isWanted: Boolean get() = player.playWhenReady
@@ -169,7 +178,7 @@ internal class QueuePlayer(
 
     fun setRepeat(mode: RepeatMode) = command {
         applyRepeat(mode)
-        startNextRound()
+        prepareNextPass()
         save()
     }
 
@@ -214,7 +223,7 @@ internal class QueuePlayer(
         player.removeMediaItem(index)
         if (queue.rows.isEmpty()) halt()
         applyShuffleOrder()
-        startNextRound()
+        prepareNextPass()
         save()
     }
 
@@ -242,7 +251,7 @@ internal class QueuePlayer(
 
     private suspend fun startPlaylist(id: Long, shuffled: Boolean, start: (places: List<Int>) -> Int) {
         val paths = playlists.playlists.first().find { it.id == id }?.paths.orEmpty()
-        val available = library.documentUris(paths).keys
+        val available = library.documentUris(paths)
         val songs = paths.withIndex().filter { it.value in available }
         if (songs.isEmpty()) {
             mutableEvents.tryEmit(PlayerEvent.NothingToPlay)
@@ -250,17 +259,33 @@ internal class QueuePlayer(
         }
         val rows = songs.mapIndexed { rank, song -> QueueRow(nextRowId++, song.value, rank) }
         val first = rows[start(songs.map { it.index })]
+        val new = PlayQueue(rows).let { if (shuffled) it.reshuffled(first.id, random) else it }
+        val order = new.order(shuffled)
+        val place = order.indexOfFirst { it.id == first.id }
+        val upcoming = order.drop(place) + if (repeat == RepeatMode.ALL) order.take(place) else emptyList()
+        // A removed card or a lost permission makes every song unreadable. The player skips single ones.
+        if (!canOpenAny(upcoming.map { available.getValue(it.path) })) {
+            mutableEvents.tryEmit(PlayerEvent.NothingToPlay)
+            return
+        }
         applyShuffle(shuffled)
         if (repeat == RepeatMode.ONE) applyRepeat(RepeatMode.OFF)
         // Directly before the player gets it, because changing a mode reports the current row.
-        queue = PlayQueue(rows).let { if (shuffled) it.reshuffled(first.id, random) else it }
+        queue = new
         player.setMediaItems(rows.map { item(it.id, it.path) }, queue.indexOf(first.id), 0)
         applyShuffleOrder()
-        startNextRound()
+        prepareNextPass()
         playOn()
         save()
         val skipped = paths.size - songs.size
         if (skipped > 0) mutableEvents.tryEmit(PlayerEvent.SongsSkipped(skipped))
+    }
+
+    private suspend fun canOpenAny(songs: List<Uri>): Boolean = withContext(Dispatchers.IO) {
+        songs.any {
+            ensureActive()
+            files.canOpen(it)
+        }
     }
 
     /** Appends a song without saving. */
@@ -327,12 +352,25 @@ internal class QueuePlayer(
     private fun applyShuffleOrder() =
         player.setShuffleOrder(DefaultShuffleOrder(queue.shuffleOrder(), random.nextLong()))
 
-    /** Like MPD, repeats a shuffled queue in a new order each time. It is decided at the last song. */
-    private fun startNextRound() {
-        val row = current ?: return
-        if (!shuffle || repeat != RepeatMode.ALL || queue.rows.size < 2) return
-        if (queue.next(row.id, shuffle = true, wrap = false) != null) return
-        queue = queue.reshuffled(row.id, random)
+    private val repeatsInNewOrder get() = shuffle && repeat == RepeatMode.ALL && queue.rows.size > 1
+
+    /**
+     * Repeats a shuffled queue in a new order each time. It is decided when the last song starts, so
+     * that the player can open the next one early.
+     */
+    private fun prepareNextPass() {
+        if (!repeatsInNewOrder) return
+        val last = queue.order(shuffle = true).last().id
+        if (current?.id != last) return
+        queue = queue.nextPass(last, random)
+        applyShuffleOrder()
+    }
+
+    private fun beginPassAfter(previousRowId: Long?) {
+        if (!repeatsInNewOrder) return
+        val order = queue.order(shuffle = true)
+        if (previousRowId != order.last().id || current?.id != order.first().id) return
+        queue = queue.beginPass(random)
         applyShuffleOrder()
     }
 
@@ -354,9 +392,11 @@ internal class QueuePlayer(
 
     private fun startListen() {
         countIfDue()
+        val previousRowId = listen?.rowId
         listen = current?.let { Listen(++listenId, it.id, it.path) }
         listen?.setPlaying(player.isPlaying, now())
-        startNextRound()
+        beginPassAfter(previousRowId)
+        prepareNextPass()
         save()
         schedule()
     }
@@ -364,9 +404,7 @@ internal class QueuePlayer(
     private fun countIfDue() {
         val due = listen?.takeIf { it.isDue(now()) } ?: return
         due.counted = true
-        val play = CountedPlay(due.path, clock.currentTimeMillis(), snapshot())
-        lastPlay = play
-        save(play)
+        save(CountedPlay(due.path, clock.currentTimeMillis(), snapshot()))
     }
 
     private fun schedule() {
@@ -401,7 +439,7 @@ internal class QueuePlayer(
     )
 
     private fun save(play: CountedPlay? = null) {
-        writer.submit(Save(generation, queue.rows, snapshot(), queueUnsaved, play))
+        writer.submit(Save(collection, queue.rows, snapshot(), queueUnsaved, play))
         queueUnsaved = false
     }
 
@@ -409,12 +447,11 @@ internal class QueuePlayer(
         halt()
         applyShuffle(new.state.shuffle)
         applyRepeat(new.state.repeat)
-        generation = new.generation
+        collection = new.collection
         nextRowId = maxOf(nextRowId, new.nextRowId)
         queue = PlayQueue(new.rows)
         queueUnsaved = false
         failed.clear()
-        lastPlay = null
         listenId = new.state.listenId
         val row = new.state.currentRowId?.let { queue[it] }
         // Set before the player reports the row, so that restoring it is not a new listen.
@@ -425,23 +462,6 @@ internal class QueuePlayer(
             if (row == null) 0 else new.state.positionMs,
         )
         applyShuffleOrder()
-    }
-
-    /** Every folder choice starts a generation, and saves of the old one are refused. */
-    private suspend fun adoptCollection() {
-        writer.flush()
-        val stored = saved.load()
-        if (stored.generation == generation) return
-        // Only another collection clears the listen number. For the same songs in a new place, the
-        // queue here is newer than the stored one, and each file is looked up when it is opened.
-        if (stored.state.listenId == 0L) {
-            show(stored)
-            return
-        }
-        generation = stored.generation
-        queueUnsaved = true
-        // It may have been refused between the choice and now. A play that was saved is not repeated.
-        save(lastPlay?.takeIf { listen?.counted == true })
     }
 
     private fun publish() {

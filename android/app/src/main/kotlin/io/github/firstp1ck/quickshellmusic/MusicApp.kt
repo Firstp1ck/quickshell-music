@@ -36,7 +36,7 @@ class MusicApp : Application() {
     }
     val queue by lazy { QueueRepository(database) }
     internal val playbackWriter by lazy {
-        PlaybackWriter(CoroutineScope(SupervisorJob() + Dispatchers.IO), queue, history)
+        PlaybackWriter(CoroutineScope(SupervisorJob() + Dispatchers.IO), database, queue, history)
     }
 
     /** Set by the playback service while it runs. See [FolderRepository] for what it has to guarantee. */

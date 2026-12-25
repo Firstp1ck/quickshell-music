@@ -256,10 +256,10 @@ class LibraryScannerTest {
         app.collection("1.mp3", "2.mp3")
         app.library.toggleFavorite("1.mp3")
         app.playlists.create("Mix", listOf("1.mp3", "2.mp3"))
-        val generation = app.queue.load().generation
+        val collection = app.queue.load().collection
         val state = PlaybackState(currentRowId = 1, positionMs = 5, listenId = 1, counted = true)
-        assertTrue(app.queue.save(generation, listOf(QueueRow(1, "1.mp3", 0)), state.copy(counted = false)))
-        assertTrue(app.history.recordPlay(generation, "1.mp3", 50, state))
+        assertTrue(app.queue.save(collection, listOf(QueueRow(1, "1.mp3", 0)), state.copy(counted = false)))
+        assertTrue(app.history.recordPlay(collection, "1.mp3", 50, state))
         val queue = app.queue.load()
         val playlists = app.playlists.playlists.first()
         val plays = app.history.recent.first()

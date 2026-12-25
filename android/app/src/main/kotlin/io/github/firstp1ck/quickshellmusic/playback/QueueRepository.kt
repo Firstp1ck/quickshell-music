@@ -16,11 +16,11 @@ import kotlinx.coroutines.flow.map
 data class QueueRow(val id: Long, val path: String, val shufflePosition: Int)
 
 /**
- * @property generation identifies the collection. Pass it to every save, so that a late one cannot
+ * @property collection number of the collection the queue belongs to. Pass it to every save, so that a late one cannot
  *   write into a collection chosen meanwhile.
  * @property rows in queue order, with a complete shuffle order
  */
-data class SavedQueue(val generation: Long, val rows: List<QueueRow>, val state: PlaybackState) {
+data class SavedQueue(val collection: Long, val rows: List<QueueRow>, val state: PlaybackState) {
     /** The first ID no row uses. The caller counts on from here. */
     val nextRowId: Long get() = (rows.maxOfOrNull { it.id } ?: 0) + 1
 }
@@ -29,15 +29,15 @@ data class SavedQueue(val generation: Long, val rows: List<QueueRow>, val state:
 class QueueRepository(private val database: MusicDatabase) {
     private val dao = database.queue()
 
-    /** Changes with every folder choice, also when the current folder is chosen again. */
-    val generation: Flow<Long> = database.folder().observe().map { it?.generation ?: 0 }.distinctUntilChanged()
+    /** Rises when a different collection is chosen, but not for the same songs in a new place. */
+    val collection: Flow<Long> = database.folder().observe().map { it?.collection ?: 0 }.distinctUntilChanged()
 
     suspend fun load(): SavedQueue = database.withTransaction {
         val rows = dao.rows()
         // Ranks are the stored positions unless the order has gaps, which this repairs.
         val ranks = rows.sortedBy { it.shufflePosition }.withIndex().associate { (rank, row) -> row.id to rank }
         SavedQueue(
-            generation = database.generation(),
+            collection = database.collection(),
             rows = rows.map { QueueRow(it.id, it.path, ranks.getValue(it.id)) },
             state = dao.state() ?: PlaybackState(),
         )
@@ -51,14 +51,14 @@ class QueueRepository(private val database: MusicDatabase) {
      * @throws IllegalArgumentException if row IDs repeat, the shuffle positions are not 0 to n-1,
      *   or the current row is not in [rows]
      */
-    suspend fun save(generation: Long, rows: List<QueueRow>, state: PlaybackState): Boolean {
+    suspend fun save(collection: Long, rows: List<QueueRow>, state: PlaybackState): Boolean {
         val ids = rows.mapTo(HashSet()) { it.id }
         require(ids.size == rows.size) { "Queue row IDs repeat" }
         require(rows.map { it.shufflePosition }.sorted() == rows.indices.toList()) { "Broken shuffle order" }
         require(state.currentRowId == null || state.currentRowId in ids) { "The current row is not queued" }
         return database.withTransaction {
             val merged = database.mergeUnlessStale(state)
-            if (!database.isCurrent(generation) || merged == null) return@withTransaction false
+            if (database.collection() != collection || merged == null) return@withTransaction false
             dao.clear()
             dao.insert(rows.mapIndexed { index, row -> QueueEntryRow(row.id, row.path, index, row.shufflePosition) })
             dao.putState(merged)
@@ -67,14 +67,16 @@ class QueueRepository(private val database: MusicDatabase) {
     }
 
     /** Saves the state alone. @return false under the same conditions as [save], or if the current row is gone */
-    suspend fun saveState(generation: Long, state: PlaybackState): Boolean = database.withTransaction {
-        database.isCurrent(generation) && database.putStateUnlessStale(state)
+    suspend fun saveState(collection: Long, state: PlaybackState): Boolean = database.withTransaction {
+        database.collection() == collection && database.putStateUnlessStale(state)
     }
 }
 
-internal suspend fun MusicDatabase.generation(): Long = folder().get()?.generation ?: 0
+/** Whether no folder was chosen since [generation] was read. */
+internal suspend fun MusicDatabase.isCurrent(generation: Long): Boolean =
+    (folder().get()?.generation ?: 0) == generation
 
-internal suspend fun MusicDatabase.isCurrent(generation: Long): Boolean = generation() == generation
+internal suspend fun MusicDatabase.collection(): Long = folder().get()?.collection ?: 0
 
 /** Must run in a transaction. */
 internal suspend fun MusicDatabase.putStateUnlessStale(state: PlaybackState): Boolean {

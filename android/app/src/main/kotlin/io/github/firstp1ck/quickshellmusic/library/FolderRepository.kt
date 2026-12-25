@@ -93,8 +93,10 @@ class FolderRepository(
     private suspend fun store(tree: Uri, collection: NewFolder, listing: FolderListing) = database.withTransaction {
         // Again, because a scan could save its first song after the check in choose.
         requireSongs(listing)
-        val generation = database.folder().get()?.generation ?: 0
+        val old = database.folder().get()
+        var collectionNumber = old?.collection ?: 0
         if (collection == NewFolder.DIFFERENT_COLLECTION) {
+            collectionNumber++
             database.queue().clearState()
             database.queue().clear()
             database.playlists().clear()
@@ -108,7 +110,13 @@ class FolderRepository(
             database.library().delete(known.values.filter { it.path !in paths })
             updateDocumentIds(database, known, listing.songs)
         }
-        database.folder().put(MusicFolderRow(treeUri = tree.toString(), generation = generation + 1))
+        database.folder().put(
+            MusicFolderRow(
+                treeUri = tree.toString(),
+                generation = (old?.generation ?: 0) + 1,
+                collection = collectionNumber,
+            ),
+        )
     }
 
     /** Also drops a permission left behind if the app ended between storing a folder and this call. */

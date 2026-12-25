@@ -16,16 +16,16 @@ class HistoryRepository(private val database: MusicDatabase) {
     /**
      * Counts a listen and marks it as counted, both or neither.
      *
-     * @param generation from [QueueRepository.load]
+     * @param collection from [QueueRepository.load]
      * @param state the current state with [PlaybackState.counted] set
      * @return false if this listen was already counted or the collection was replaced
      */
-    suspend fun recordPlay(generation: Long, path: String, playedAt: Long, state: PlaybackState): Boolean {
+    suspend fun recordPlay(collection: Long, path: String, playedAt: Long, state: PlaybackState): Boolean {
         require(state.counted) { "A recorded play must be marked as counted" }
         return database.withTransaction {
             val stored = database.queue().state()
             val alreadyCounted = stored != null && stored.listenId == state.listenId && stored.counted
-            if (alreadyCounted || !database.isCurrent(generation)) return@withTransaction false
+            if (alreadyCounted || database.collection() != collection) return@withTransaction false
             val history = database.history()
             history.addStats(TrackStatsRow(path))
             history.count(path, playedAt)

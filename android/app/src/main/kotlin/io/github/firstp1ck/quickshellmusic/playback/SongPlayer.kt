@@ -1,7 +1,9 @@
 package io.github.firstp1ck.quickshellmusic.playback
 
 import android.annotation.SuppressLint
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -22,6 +24,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import io.github.firstp1ck.quickshellmusic.library.LibraryRepository
 import kotlinx.coroutines.runBlocking
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InterruptedIOException
 
 /** Creates the player for [songUri] items, with everything a music app owes the rest of the phone. */
@@ -72,21 +75,35 @@ private fun DataSpec.atDocument(library: LibraryRepository): DataSpec {
     return withUri(document ?: throw FileNotFoundException("The song is not in the library"))
 }
 
-/** Media3's errors contain the file's address, which must not reach the phone's log. */
+/** Blocks. Closes the file at once. */
+internal fun ContentResolver.canOpen(file: Uri): Boolean = try {
+    openFileDescriptor(file, "r").use { it != null }
+} catch (_: IOException) {
+    false
+} catch (_: RuntimeException) {
+    // Whatever another app's file provider throws, for example a SecurityException.
+    false
+}
+
+/**
+ * Media3's messages can contain a file's address or its tags, which must not reach the phone's log.
+ * Tag, level and the kinds of exceptions remain.
+ */
 @OptIn(UnstableApi::class)
 private object LogWithoutSongs : Log.Logger {
     override fun d(tag: String, message: String, throwable: Throwable?) =
-        Log.Logger.DEFAULT.d(tag, message.with(throwable), null)
+        Log.Logger.DEFAULT.d(tag, kinds(throwable), null)
 
     override fun i(tag: String, message: String, throwable: Throwable?) =
-        Log.Logger.DEFAULT.i(tag, message.with(throwable), null)
+        Log.Logger.DEFAULT.i(tag, kinds(throwable), null)
 
     override fun w(tag: String, message: String, throwable: Throwable?) =
-        Log.Logger.DEFAULT.w(tag, message.with(throwable), null)
+        Log.Logger.DEFAULT.w(tag, kinds(throwable), null)
 
     override fun e(tag: String, message: String, throwable: Throwable?) =
-        Log.Logger.DEFAULT.e(tag, message.with(throwable), null)
+        Log.Logger.DEFAULT.e(tag, kinds(throwable), null)
 
-    private fun String.with(throwable: Throwable?): String =
-        generateSequence(throwable) { it.cause }.take(5).fold(this) { text, cause -> "$text < ${cause.javaClass.name}" }
+    private fun kinds(throwable: Throwable?): String =
+        generateSequence(throwable) { it.cause }.take(5).joinToString(" < ") { it.javaClass.name }
+            .ifEmpty { "Message withheld" }
 }

@@ -100,4 +100,56 @@ class PlaylistStartTest {
         assertTrue(rig.player.isPlaying)
         assertFalse(rig.queue.positionMs < 2_000)
     }
+
+    private fun lose(vararg songs: String) =
+        songs.forEach { rig.app.documents.nodes.remove(rig.app.documents.find(it).id) }
+
+    @Test
+    fun `the queue stays when no file of the playlist can be opened`() {
+        rig.songs("A.mp3", "B.mp3", "C.mp3")
+        rig.andPlay { addAndPlay("C.mp3") }
+        rig.andSettle { setRepeat(RepeatMode.ONE) }
+        rig.listen(2_000)
+        val before = rig.state
+        val stored = rig.stored()
+        val id = rig.playlist("C.mp3", "A.mp3", "B.mp3")
+        lose("A.mp3", "B.mp3")
+        // C can be opened, but it would not play after A.
+        rig.queue.playPlaylist(id, 1)
+        rig.until { rig.events.size == 1 }
+        lose("C.mp3")
+        rig.queue.playPlaylist(id, 0)
+        rig.queue.shufflePlaylist(id)
+        rig.until { rig.events.size == 3 }
+        rig.andSettle { }
+        assertEquals(List(3) { PlayerEvent.NothingToPlay }, rig.events)
+        assertEquals(before, rig.state)
+        assertEquals(stored, rig.stored())
+        assertTrue(rig.player.isPlaying)
+    }
+
+    @Test
+    fun `a playlist whose first file is gone starts with the next one`() {
+        rig.songs("A.mp3", "B.mp3")
+        val id = rig.playlist("A.mp3", "B.mp3")
+        lose("A.mp3")
+        rig.queue.playPlaylist(id, 0)
+        rig.until { rig.queue.current != null }
+        rig.andPlay { }
+        assertEquals("B.mp3", rig.currentPath)
+        assertEquals(listOf("A.mp3", "B.mp3"), rig.queued)
+        assertEquals(listOf<PlayerEvent>(PlayerEvent.SongFailed("A.mp3")), rig.events)
+    }
+
+    @Test
+    fun `with repeat, a playlist also starts when only an earlier file can be opened`() {
+        rig.songs("A.mp3", "B.mp3")
+        rig.andSettle { setRepeat(RepeatMode.ALL) }
+        val id = rig.playlist("A.mp3", "B.mp3")
+        lose("B.mp3")
+        rig.queue.playPlaylist(id, 1)
+        rig.until { rig.queue.current != null }
+        rig.andPlay { }
+        assertEquals("A.mp3", rig.currentPath)
+    }
 }
