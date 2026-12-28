@@ -5,7 +5,6 @@ import os
 import random
 import select
 import shutil
-import socket
 import sys
 import tempfile
 import time
